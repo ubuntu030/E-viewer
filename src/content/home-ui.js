@@ -4,7 +4,14 @@
   const ns = (root.EHReader = root.EHReader || {});
   const HOST_ID = 'eh-home-enhanced-host';
   const NATIVE_HIDE_STYLE_ID = 'eh-home-native-hide-style';
-  const FETCH_COOLDOWN_MS = 1200;
+  const PREFETCH_BATCH_PAGES = 2;
+  const PAGE_INTERVAL_MS = 800;
+  const PREFETCH_TRIGGER_VH = 2.5;
+  const INITIAL_PREFETCH_DELAY_MS = 300;
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -500,6 +507,79 @@
   border-color: #a89f8b;
   color: #3a3630;
 }
+
+/* Top-right row with live page indicator pill + settings icon */
+.eh-float-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.eh-float-page-pill {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(122, 162, 247, 0.35);
+  background: rgba(31, 34, 43, 0.86);
+  color: #dce3f0;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  backdrop-filter: blur(5px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.eh-float-wrap.light .eh-float-page-pill {
+  background: rgba(242, 239, 234, 0.92);
+  border-color: #9e937f;
+  color: #3a3630;
+}
+.eh-float-page-pill.hidden {
+  display: none;
+}
+.eh-pill-spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #485168;
+  border-top-color: #7aa2f7;
+  border-radius: 50%;
+  animation: eh-spin 0.8s linear infinite;
+  display: none;
+  flex-shrink: 0;
+}
+.eh-float-panel.open {
+  margin-top: 6px;
+}
+
+/* Cross-column page divider inside enhanced grid */
+.eh-page-divider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 0;
+  color: #96a0b5;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.eh-page-divider::before,
+.eh-page-divider::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: #383e4e;
+}
+.eh-page-divider.light {
+  color: #665f52;
+}
+.eh-page-divider.light::before,
+.eh-page-divider.light::after {
+  background: #c7beab;
+}
 `;
 
   class HomeUI {
@@ -510,14 +590,16 @@
       this.favorites = opts.favorites || ns.Favorites;
       this.favoritesUI = opts.favoritesUI;
       this.settings = { ...(opts.settings || (this.storage && this.storage.DEFAULT_SETTINGS) || {}) };
-      this.isLightTheme = location.hostname === 'e-hentai.org';
+      this.isLightTheme = typeof location !== 'undefined' && location.hostname === 'e-hentai.org';
 
       this.items = [];
       this.seenGids = new Set();
       this.cardEls = new Map(); // gid -> element
       this.nativeFavBtns = new Map(); // gid -> button element
+      this.pageDividers = [];
       this.nextUrl = null;
       this.pagesLoaded = 1;
+      this.currentViewPage = 1;
       this.inFlight = false;
       this.cooldownUntil = 0;
       this.lastError = '';
@@ -529,7 +611,19 @@
       this.observer = null;
       this.unsubFav = null;
       this._onKeyDownBound = null;
+      this._onScrollBound = null;
+      this._scrollRaf = 0;
+      this._initialPrefetchTimer = 0;
+      this.destroyed = false;
       this.floatingPanelOpen = false;
+    }
+
+    static shouldTriggerPrefetch({ scrollY, innerHeight, scrollHeight, triggerVh = PREFETCH_TRIGGER_VH }) {
+      const vh = Math.max(0, Number(innerHeight) || 0);
+      const sy = Math.max(0, Number(scrollY) || 0);
+      const sh = Math.max(0, Number(scrollHeight) || 0);
+      const remaining = sh - (sy + vh);
+      return remaining <= Math.max(1200, vh * triggerVh);
     }
 
     init() {
@@ -544,24 +638,36 @@
       this._mountHost(listEl);
 
       // Load initial items from live DOM (0 extra requests!)
-      this._appendItems(parsed.items);
+      this._appendItems(parsed.items, 1);
       this._injectNativeFavoriteButtons();
 
       this._applyLayoutState();
       this._setupObserver();
 
       this.favorites.getData().then((d) => {
+        if (this.destroyed) return;
         this.favoritesData = d;
         this._syncAllFavoriteStates();
       });
 
       this.unsubFav = this.favorites.onChange((d) => {
+        if (this.destroyed) return;
         this.favoritesData = d;
         this._syncAllFavoriteStates();
       });
 
       this._onKeyDownBound = (e) => this._handleKeyDown(e);
       window.addEventListener('keydown', this._onKeyDownBound, true);
+
+      // Proactively prefetch next 2 pages shortly after load so fast scrolling stays smooth
+      if (this.settings.homeEnhanced !== false && this.settings.homeInfiniteScroll !== false && this.nextUrl) {
+        this._initialPrefetchTimer = setTimeout(() => {
+          if (this.destroyed) return;
+          if (this.settings.homeEnhanced !== false && this.settings.homeInfiniteScroll !== false && this.nextUrl) {
+            this.loadNextPages(PREFETCH_BATCH_PAGES, { manual: false });
+          }
+        }, INITIAL_PREFETCH_DELAY_MS);
+      }
 
       return true;
     }
@@ -729,12 +835,20 @@
       const footerText = el('span', '', '');
       const spinner = el('div', 'eh-spinner');
       spinner.style.display = 'none';
-      const btnLoadMore = el('button', 'eh-hb-btn', '載入下一頁');
-      btnLoadMore.addEventListener('click', () => this.loadNextPage({ manual: true }));
+      const btnLoadMore = el('button', 'eh-hb-btn', '載入下 2 頁');
+      btnLoadMore.addEventListener('click', () => this.loadNextPages(PREFETCH_BATCH_PAGES, { manual: true }));
       footer.append(sentinel, spinner, footerText, btnLoadMore);
 
-      // Top-right floating scroll settings icon & expandable panel
+      // Top-right floating row: live page indicator pill + scroll settings icon & expandable panel
       const floatWrap = el('div', `eh-float-wrap${this.isLightTheme ? ' light' : ''}`);
+      const floatRow = el('div', 'eh-float-row');
+
+      const floatPagePill = el('div', 'eh-float-page-pill');
+      floatPagePill.title = '目前檢視頁數 / 已預載總頁數';
+      const floatPillSpinner = el('span', 'eh-pill-spinner');
+      const floatPageText = el('span', '', 'P1 / 共 1 頁');
+      floatPagePill.append(floatPillSpinner, floatPageText);
+
       const floatFab = el('button', 'eh-float-fab', '⚙');
       floatFab.type = 'button';
       floatFab.title = '首頁上下／左右鍵捲動距離設定';
@@ -822,7 +936,8 @@
       fpFoot.appendChild(fpHideBtn);
 
       floatPanel.append(fpHead, fpRow1, fpRow2, fpFoot);
-      floatWrap.append(floatFab, floatPanel);
+      floatRow.append(floatPagePill, floatFab);
+      floatWrap.append(floatRow, floatPanel);
 
       shadow.append(bar, grid, footer, floatWrap);
 
@@ -854,6 +969,9 @@
         spinner,
         btnLoadMore,
         floatWrap,
+        floatPagePill,
+        floatPillSpinner,
+        floatPageText,
         floatFab,
         floatPanel,
         fpScrollSlider,
@@ -931,20 +1049,52 @@
       const showFloat = this.settings.homeFloatingScrollBtn !== false;
       this.els.btnFloatToggle.classList.toggle('active', showFloat);
       this.els.btnFloatToggle.textContent = showFloat ? '浮動鈕：開' : '浮動鈕：關';
-      this.els.floatWrap.classList.toggle('hidden', !showFloat);
+      this.els.floatWrap.classList.toggle('hidden', !showFloat && !enhanced);
       if (!showFloat) this.floatingPanelOpen = false;
-      this.els.floatFab.classList.toggle('hidden', this.floatingPanelOpen);
-      this.els.floatPanel.classList.toggle('open', this.floatingPanelOpen);
+      this.els.floatPagePill.classList.toggle('hidden', !enhanced);
+      this.els.floatFab.classList.toggle('hidden', !showFloat || this.floatingPanelOpen);
+      this.els.floatPanel.classList.toggle('open', showFloat && this.floatingPanelOpen);
 
       this._updateFooter();
     }
 
+    _updatePageIndicators() {
+      if (!this.els.status) return;
+      this.els.status.textContent = `已載入 ${this.items.length} 本（共 ${this.pagesLoaded} 頁）`;
+      if (this.els.floatPillSpinner) {
+        this.els.floatPillSpinner.style.display = this.inFlight ? 'inline-block' : 'none';
+      }
+      if (this.els.floatPageText) {
+        this.els.floatPageText.textContent = this.inFlight
+          ? `P${this.currentViewPage} / 共 ${this.pagesLoaded} 頁 · 預載第 ${this.pagesLoaded + 1} 頁…`
+          : `P${this.currentViewPage} / 共 ${this.pagesLoaded} 頁 · ${this.items.length} 本`;
+      }
+    }
+
+    _updateVisiblePageNumber() {
+      if (this.destroyed || this.settings.homeEnhanced === false) return;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      const threshold = vh * 0.45;
+      let activePage = 1;
+      for (const divider of this.pageDividers) {
+        const rect = divider.getBoundingClientRect();
+        if (rect.top <= threshold) {
+          const p = Number(divider.dataset.pageNum);
+          if (Number.isFinite(p) && p >= activePage) activePage = p;
+        }
+      }
+      if (activePage !== this.currentViewPage) {
+        this.currentViewPage = activePage;
+        this._updatePageIndicators();
+      }
+    }
+
     _updateFooter() {
-      this.els.status.textContent = `已載入 ${this.items.length} 本（第 ${this.pagesLoaded} 頁）`;
+      this._updatePageIndicators();
 
       if (this.inFlight) {
         this.els.spinner.style.display = 'block';
-        this.els.footerText.textContent = '正在載入下一頁…';
+        this.els.footerText.textContent = `正在預載第 ${this.pagesLoaded + 1} 頁…`;
         this.els.btnLoadMore.style.display = 'none';
         return;
       }
@@ -959,26 +1109,46 @@
 
       if (this.lastError) {
         this.els.footerText.textContent = `載入失敗：${this.lastError}`;
-        this.els.btnLoadMore.textContent = '重試載入下一頁';
+        this.els.btnLoadMore.textContent = '重試載入下 2 頁';
         this.els.btnLoadMore.style.display = '';
         return;
       }
 
       this.els.footerText.textContent =
-        this.settings.homeInfiniteScroll !== false ? '向下捲動自動載入下一頁' : '自動捲動已關閉';
-      this.els.btnLoadMore.textContent = '載入下一頁';
+        this.settings.homeInfiniteScroll !== false ? '接近底部將提前連續預載 2 頁' : '自動捲動已關閉';
+      this.els.btnLoadMore.textContent = '載入下 2 頁';
       this.els.btnLoadMore.style.display = '';
     }
 
-    _appendItems(newItems) {
+    _appendItems(newItems, pageNum = 1) {
+      const uniqueNew = [];
       for (const item of newItems || []) {
         if (!item || !item.gid || this.seenGids.has(item.gid)) continue;
         this.seenGids.add(item.gid);
+        uniqueNew.push(item);
+      }
+
+      if (uniqueNew.length > 0 && pageNum >= 2) {
+        const startIdx = this.items.length + 1;
+        const endIdx = this.items.length + uniqueNew.length;
+        const divider = el(
+          'div',
+          `eh-page-divider${this.isLightTheme ? ' light' : ''}`,
+          `第 ${pageNum} 頁（第 ${startIdx}–${endIdx} 本）`
+        );
+        divider.dataset.pageNum = String(pageNum);
+        this.els.grid.appendChild(divider);
+        this.pageDividers.push(divider);
+      }
+
+      for (const item of uniqueNew) {
         this.items.push(item);
         const card = this._createCard(item);
+        card.dataset.pageNum = String(pageNum);
         this.cardEls.set(item.gid, card);
         this.els.grid.appendChild(card);
       }
+
       this._updateFooter();
     }
 
@@ -1140,45 +1310,94 @@
       }
     }
 
-    _setupObserver() {
-      if (typeof IntersectionObserver === 'undefined' || !this.els.sentinel) return;
-      this.observer = new IntersectionObserver(
-        (entries) => {
-          if (this.settings.homeEnhanced === false) return;
-          if (this.settings.homeInfiniteScroll === false) return;
-          if (entries.some((e) => e.isIntersecting)) {
-            this.loadNextPage({ manual: false });
-          }
-        },
-        { rootMargin: '400px 0px' }
-      );
-      this.observer.observe(this.els.sentinel);
+    _checkPrefetchTrigger() {
+      if (this.destroyed || this.inFlight || !this.nextUrl) return;
+      if (this.settings.homeEnhanced === false || this.settings.homeInfiniteScroll === false) return;
+      const shouldLoad = HomeUI.shouldTriggerPrefetch({
+        scrollY: window.scrollY || window.pageYOffset || 0,
+        innerHeight: window.innerHeight || document.documentElement.clientHeight || 800,
+        scrollHeight: document.documentElement.scrollHeight || document.body.scrollHeight || 0,
+      });
+      if (shouldLoad) {
+        this.loadNextPages(PREFETCH_BATCH_PAGES, { manual: false });
+      }
     }
 
-    async loadNextPage({ manual = false } = {}) {
-      if (this.inFlight || !this.nextUrl) return;
-      if (!manual && Date.now() < this.cooldownUntil) return;
+    _setupObserver() {
+      if (typeof IntersectionObserver !== 'undefined' && this.els.sentinel) {
+        this.observer = new IntersectionObserver(
+          (entries) => {
+            if (this.destroyed || this.settings.homeEnhanced === false) return;
+            if (this.settings.homeInfiniteScroll === false) return;
+            if (entries.some((e) => e.isIntersecting)) {
+              this.loadNextPages(PREFETCH_BATCH_PAGES, { manual: false });
+            }
+          },
+          { rootMargin: '2200px 0px' }
+        );
+        this.observer.observe(this.els.sentinel);
+      }
+
+      this._onScrollBound = () => {
+        if (this._scrollRaf) return;
+        this._scrollRaf = requestAnimationFrame(() => {
+          this._scrollRaf = 0;
+          this._updateVisiblePageNumber();
+          this._checkPrefetchTrigger();
+        });
+      };
+      window.addEventListener('scroll', this._onScrollBound, { passive: true });
+    }
+
+    async loadNextPage(opts = {}) {
+      return this.loadNextPages(PREFETCH_BATCH_PAGES, opts);
+    }
+
+    async loadNextPages(count = PREFETCH_BATCH_PAGES, { manual = false } = {}) {
+      if (this.destroyed || this.inFlight || !this.nextUrl) return;
+      const totalSteps = Math.max(1, Math.floor(Number(count) || 1));
 
       this.inFlight = true;
       this.lastError = '';
       this._updateFooter();
 
-      const targetUrl = this.nextUrl;
       try {
-        const res = await fetch(targetUrl, { credentials: 'include' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const html = await res.text();
-        const doc = this.parser.parseHtmlString(html);
-        const parsed = this.parser.parseListDocument(doc, targetUrl);
-        this.pagesLoaded++;
-        this.nextUrl = parsed.nextUrl === targetUrl ? null : parsed.nextUrl;
-        this._appendItems(parsed.items);
+        for (let step = 0; step < totalSteps; step++) {
+          if (this.destroyed || !this.nextUrl) break;
+          if (!manual && (this.settings.homeEnhanced === false || this.settings.homeInfiniteScroll === false)) {
+            break;
+          }
+
+          if (step > 0 || !manual) {
+            const waitMs = this.cooldownUntil - Date.now();
+            if (waitMs > 0) {
+              await sleep(waitMs);
+              if (this.destroyed || !this.nextUrl) break;
+              if (!manual && (this.settings.homeEnhanced === false || this.settings.homeInfiniteScroll === false)) {
+                break;
+              }
+            }
+          }
+
+          const targetUrl = this.nextUrl;
+          this._updateFooter();
+          const res = await fetch(targetUrl, { credentials: 'include' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const html = await res.text();
+          if (this.destroyed) break;
+          const doc = this.parser.parseHtmlString(html);
+          const parsed = this.parser.parseListDocument(doc, targetUrl);
+          this.pagesLoaded++;
+          this.nextUrl = parsed.nextUrl === targetUrl ? null : parsed.nextUrl;
+          this._appendItems(parsed.items, this.pagesLoaded);
+          this.cooldownUntil = Date.now() + PAGE_INTERVAL_MS;
+        }
       } catch (err) {
         this.lastError = (err && err.message) || '網路錯誤';
       } finally {
         this.inFlight = false;
-        this.cooldownUntil = Date.now() + FETCH_COOLDOWN_MS;
         this._updateFooter();
+        this._updateVisiblePageNumber();
       }
     }
 
@@ -1211,12 +1430,14 @@
       if (key === 'ArrowDown' || lower === 's') {
         e.preventDefault();
         window.scrollBy({ top: shortStep, behavior: 'smooth' });
+        setTimeout(() => this._checkPrefetchTrigger(), 120);
       } else if (key === 'ArrowUp' || lower === 'w') {
         e.preventDefault();
         window.scrollBy({ top: -shortStep, behavior: 'smooth' });
       } else if (key === 'ArrowRight' || lower === 'd') {
         e.preventDefault();
         window.scrollBy({ top: fastStep, behavior: 'smooth' });
+        setTimeout(() => this._checkPrefetchTrigger(), 120);
       } else if (key === 'ArrowLeft' || lower === 'a') {
         e.preventDefault();
         window.scrollBy({ top: -fastStep, behavior: 'smooth' });
@@ -1224,16 +1445,31 @@
     }
 
     destroy() {
+      this.destroyed = true;
+      clearTimeout(this._initialPrefetchTimer);
+      cancelAnimationFrame(this._scrollRaf);
       if (this.observer) this.observer.disconnect();
       if (this.unsubFav) this.unsubFav();
       if (this._onKeyDownBound) {
         window.removeEventListener('keydown', this._onKeyDownBound, true);
         this._onKeyDownBound = null;
       }
+      if (this._onScrollBound) {
+        window.removeEventListener('scroll', this._onScrollBound);
+        this._onScrollBound = null;
+      }
       document.body.classList.remove('eh-home-enhanced-active');
       if (this.host && this.host.parentNode) this.host.parentNode.removeChild(this.host);
     }
   }
 
+  HomeUI.PREFETCH_BATCH_PAGES = PREFETCH_BATCH_PAGES;
+  HomeUI.PAGE_INTERVAL_MS = PAGE_INTERVAL_MS;
+  HomeUI.PREFETCH_TRIGGER_VH = PREFETCH_TRIGGER_VH;
+
   ns.HomeUI = HomeUI;
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = HomeUI;
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

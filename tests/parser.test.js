@@ -487,3 +487,29 @@ test('Storage defaults homeFloatingScrollBtn to true and preserves false', () =>
   assert.equal(Storage.normalizeSettings({ homeFloatingScrollBtn: false }).homeFloatingScrollBtn, false);
   assert.equal(Storage.normalizeSettings({ homeFloatingScrollBtn: true }).homeFloatingScrollBtn, true);
 });
+
+test('HomeUI exports 2-page prefetch constants and early trigger boundary helper', () => {
+  const HomeUI = require('../src/content/home-ui');
+  assert.equal(HomeUI.PREFETCH_BATCH_PAGES, 2);
+  assert.equal(HomeUI.PAGE_INTERVAL_MS, 800);
+  // Far from bottom -> false
+  assert.equal(
+    HomeUI.shouldTriggerPrefetch({ scrollY: 0, innerHeight: 900, scrollHeight: 5000 }),
+    false
+  );
+  // Within 2.5 * innerHeight (2250px) of bottom -> true
+  assert.equal(
+    HomeUI.shouldTriggerPrefetch({ scrollY: 2000, innerHeight: 900, scrollHeight: 5000 }),
+    true
+  );
+  // Exactly at threshold (5000 - (1850 + 900) = 2250 <= 2250) -> true
+  assert.equal(
+    HomeUI.shouldTriggerPrefetch({ scrollY: 1850, innerHeight: 900, scrollHeight: 5000 }),
+    true
+  );
+  // Slightly above threshold (remaining = 2251 > 2250) -> false
+  assert.equal(
+    HomeUI.shouldTriggerPrefetch({ scrollY: 1849, innerHeight: 900, scrollHeight: 5000 }),
+    false
+  );
+});
