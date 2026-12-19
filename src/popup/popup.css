@@ -244,6 +244,23 @@ input[type="range"] {
   border-color: #f7768e;
 }
 
+.btn-fav {
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 1px solid #c99742;
+  background: #3d311f;
+  color: #ffe2a4;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-fav:hover {
+  background: #524129;
+  border-color: #e6b45c;
+}
+
 .toast {
   min-height: 16px;
   font-size: 11px;

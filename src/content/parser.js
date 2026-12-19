@@ -316,6 +316,30 @@
     const computedPages = totalImages > 0 ? Math.max(1, Math.ceil(totalImages / itemsPerPage)) : 1;
     const totalGalleryPages = Math.max(computedPages, pagination.maxPageIdx + 1);
 
+    // Extract gallery cover, category, and tags for Favorites metadata
+    let coverUrl = '';
+    const gd1Div = doc.querySelector('#gd1 > div');
+    if (gd1Div) {
+      const styleStr = gd1Div.getAttribute('style') || '';
+      const urlMatch = styleStr.match(/url\(\s*(['"]?)([^'")]+)\1\s*\)/i);
+      if (urlMatch) coverUrl = urlMatch[2].trim();
+    }
+    if (!coverUrl) {
+      const gd1Img = doc.querySelector('#gd1 img');
+      if (gd1Img) {
+        coverUrl = (gd1Img.getAttribute('data-src') || gd1Img.getAttribute('src') || '').trim();
+      }
+    }
+    const catEl = doc.querySelector('#gdc .cs, #gdc div');
+    const siteCategory = ((catEl && catEl.textContent) || '').trim();
+
+    const tagEls = doc.querySelectorAll('#taglist .gt a, #taglist .gtl a');
+    const tags = [];
+    for (let i = 0; i < tagEls.length && tags.length < 12; i++) {
+      const t = (tagEls[i].textContent || '').trim();
+      if (t) tags.push(t);
+    }
+
     return {
       origin: urlInfo ? urlInfo.origin : '',
       gid: urlInfo ? urlInfo.gid : '',
@@ -323,6 +347,9 @@
       galleryUrl: urlInfo ? urlInfo.galleryUrl : pageUrl,
       title,
       japaneseTitle,
+      coverUrl,
+      siteCategory,
+      tags,
       currentGalleryPage,
       totalGalleryPages,
       itemsPerPage,
@@ -405,6 +432,133 @@
     };
   }
 
+  function extractPageCount(text) {
+    if (!text || typeof text !== 'string') return 0;
+    const m = text.match(/([\d,]+)\s*page/i);
+    return m ? parseInt(m[1].replace(/,/g, ''), 10) || 0 : 0;
+  }
+
+  function extractTagsFromContainer(container) {
+    const tagEls = container.querySelectorAll('.gt, .gtl');
+    const tags = [];
+    for (let i = 0; i < tagEls.length && tags.length < 12; i++) {
+      const t = (tagEls[i].textContent || '').trim();
+      if (t) tags.push(t);
+    }
+    return tags;
+  }
+
+  function parseListThumbnailItem(card, pageUrl) {
+    const anchor = card.querySelector('a[href*="/g/"]');
+    if (!anchor) return null;
+    const resolved = safeUrl(anchor.getAttribute('href') || '', pageUrl);
+    if (!resolved) return null;
+    const gInfo = parseGalleryUrl(resolved.href);
+    if (!gInfo) return null;
+
+    const titleEl = card.querySelector('.gl4t, .glink');
+    const imgEl = card.querySelector('.gl3t img, img');
+    const title = ((titleEl && titleEl.textContent) || (imgEl && imgEl.getAttribute('title')) || `Gallery ${gInfo.gid}`).trim();
+    const coverRaw = imgEl ? (imgEl.getAttribute('data-src') || imgEl.getAttribute('src') || '').trim() : '';
+    const coverUrl = coverRaw ? (safeUrl(coverRaw, pageUrl)?.href || coverRaw) : '';
+
+    const catEl = card.querySelector('.cs');
+    const siteCategory = ((catEl && catEl.textContent) || '').trim();
+
+    const postedEl = card.querySelector('[id^="posted_"], .glnew');
+    const posted = ((postedEl && postedEl.textContent) || '').trim();
+
+    const pages = extractPageCount(card.textContent || '');
+    const tags = extractTagsFromContainer(card);
+
+    return {
+      gid: gInfo.gid,
+      token: gInfo.token,
+      url: gInfo.galleryUrl,
+      title,
+      coverUrl,
+      siteCategory,
+      pages,
+      posted,
+      tags,
+    };
+  }
+
+  function parseListTableRow(row, pageUrl) {
+    const anchor = row.querySelector('a[href*="/g/"]');
+    if (!anchor) return null;
+    const resolved = safeUrl(anchor.getAttribute('href') || '', pageUrl);
+    if (!resolved) return null;
+    const gInfo = parseGalleryUrl(resolved.href);
+    if (!gInfo) return null;
+
+    const titleEl = row.querySelector('.glink, .gl4e > a > div');
+    const imgEl = row.querySelector('.glthumb img, .gl1e img, img[data-src], img[src*="/w/"], img[src*="/t/"]');
+    const title = ((titleEl && titleEl.textContent) || (imgEl && imgEl.getAttribute('title')) || `Gallery ${gInfo.gid}`).trim();
+    const coverRaw = imgEl ? (imgEl.getAttribute('data-src') || imgEl.getAttribute('src') || '').trim() : '';
+    const coverUrl = coverRaw ? (safeUrl(coverRaw, pageUrl)?.href || coverRaw) : '';
+
+    const catEl = row.querySelector('.cs, .cn');
+    const siteCategory = ((catEl && catEl.textContent) || '').trim();
+
+    const postedEl = row.querySelector('[id^="posted_"]');
+    const posted = ((postedEl && postedEl.textContent) || '').trim();
+
+    const pages = extractPageCount(row.textContent || '');
+    const tags = extractTagsFromContainer(row);
+
+    return {
+      gid: gInfo.gid,
+      token: gInfo.token,
+      url: gInfo.galleryUrl,
+      title,
+      coverUrl,
+      siteCategory,
+      pages,
+      posted,
+      tags,
+    };
+  }
+
+  function parseListDocument(doc, pageUrl) {
+    const gridEl = doc.querySelector('.itg.gld');
+    const tableEl = doc.querySelector('table.itg');
+    const hasList = Boolean(gridEl || tableEl);
+    const items = [];
+    const seenGids = new Set();
+
+    if (gridEl) {
+      const cards = gridEl.querySelectorAll('.gl1t');
+      for (let i = 0; i < cards.length; i++) {
+        const item = parseListThumbnailItem(cards[i], pageUrl);
+        if (item && !seenGids.has(item.gid)) {
+          seenGids.add(item.gid);
+          items.push(item);
+        }
+      }
+    } else if (tableEl) {
+      const rows = tableEl.querySelectorAll('tr');
+      for (let i = 0; i < rows.length; i++) {
+        const item = parseListTableRow(rows[i], pageUrl);
+        if (item && !seenGids.has(item.gid)) {
+          seenGids.add(item.gid);
+          items.push(item);
+        }
+      }
+    }
+
+    const nextAnchor = doc.querySelector('a#unext, a#dnext');
+    const nextHref = nextAnchor ? (nextAnchor.getAttribute('href') || '').trim() : '';
+    const nextUrl = nextHref ? (safeUrl(nextHref, pageUrl)?.href || null) : null;
+
+    return {
+      hasList,
+      mode: gridEl ? 'thumbnail' : tableEl ? 'table' : 'none',
+      items,
+      nextUrl,
+    };
+  }
+
   function parseHtmlString(html) {
     return new DOMParser().parseFromString(html, 'text/html');
   }
@@ -432,6 +586,7 @@
     parseInlineDimensions,
     parseGalleryDocument,
     parseSinglePageDocument,
+    parseListDocument,
     parseHtmlString,
     appendNlParam,
   };

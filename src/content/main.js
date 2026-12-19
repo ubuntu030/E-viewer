@@ -6,14 +6,16 @@
     return;
   }
 
-  const { Storage, Parser, GalleryStore, ImageLoader, ReaderUI } = ns;
+  const { Storage, Favorites, Parser, GalleryStore, ImageLoader, ReaderUI, FavoritesUI, HomeUI } = ns;
 
   const PROGRESS_BAR_ID = 'eh-reader-resume-bar';
   const REOPEN_BTN_ID = 'eh-reader-reopen-pill';
 
   let currentSettings = { ...Storage.DEFAULT_SETTINGS };
   let activeReader = null;
+  let activeHome = null;
   let reopenPill = null;
+  const favoritesUI = Favorites && FavoritesUI ? new FavoritesUI(Favorites) : null;
 
   function isExHentai() {
     return location.hostname === 'exhentai.org';
@@ -23,7 +25,7 @@
     return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
   }
 
-  function injectResumeBarStyle() {
+  function injectPageBarStyle() {
     if (document.getElementById('eh-reader-page-style')) return;
     const style = document.createElement('style');
     style.id = 'eh-reader-page-style';
@@ -51,11 +53,13 @@
         align-items: center;
         gap: 8px;
         font-weight: 500;
+        flex-wrap: wrap;
       }
       #${PROGRESS_BAR_ID} .eh-rb-actions {
         display: flex;
         align-items: center;
         gap: 8px;
+        flex-wrap: wrap;
       }
       #${PROGRESS_BAR_ID} .eh-rb-btn {
         padding: 5px 12px;
@@ -66,6 +70,7 @@
         font-size: 12px;
         font-family: inherit;
         cursor: pointer;
+        white-space: nowrap;
       }
       #${PROGRESS_BAR_ID} .eh-rb-btn:hover {
         filter: brightness(1.12);
@@ -74,6 +79,30 @@
         border-color: ${dark ? '#5b6273' : '#9c9381'};
         background: ${dark ? '#3d414d' : '#e3dfd6'};
         color: ${dark ? '#e8eaed' : '#433f38'};
+      }
+      #${PROGRESS_BAR_ID} .eh-rb-btn.fav-active {
+        border-color: #f7768e;
+        background: #5a2234;
+        color: #ffd0da;
+      }
+      #${PROGRESS_BAR_ID} .eh-rb-btn.fav-lib {
+        border-color: #c99742;
+        background: ${dark ? '#3b301f' : '#efe3c6'};
+        color: ${dark ? '#ffe2a4' : '#593e10'};
+      }
+      #${PROGRESS_BAR_ID} .eh-rb-fav-group {
+        display: inline-flex;
+        align-items: stretch;
+      }
+      #${PROGRESS_BAR_ID} .eh-rb-fav-group .eh-rb-btn:first-child {
+        border-top-right-radius: 0;
+        border-bottom-right-radius: 0;
+      }
+      #${PROGRESS_BAR_ID} .eh-rb-fav-group .eh-rb-btn:last-child {
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
+        border-left: none;
+        padding: 5px 8px;
       }
       #${REOPEN_BTN_ID} {
         position: fixed;
@@ -105,7 +134,7 @@
   }
 
   function ensureReopenPill(onClick) {
-    injectResumeBarStyle();
+    injectPageBarStyle();
     if (!reopenPill) {
       reopenPill = document.createElement('button');
       reopenPill.id = REOPEN_BTN_ID;
@@ -116,7 +145,7 @@
     return reopenPill;
   }
 
-  function launchReader({ galleryStore, imageLoader, initialPage, onAfterClose }) {
+  function launchReader({ galleryStore, imageLoader, initialPage, galleryMeta, onAfterClose }) {
     if (activeReader) return activeReader;
     if (reopenPill) reopenPill.classList.add('hidden');
 
@@ -124,6 +153,9 @@
       galleryStore,
       imageLoader,
       storage: Storage,
+      favorites: Favorites,
+      favoritesUI,
+      galleryMeta,
       settings: currentSettings,
       initialPage,
       onClose: (lastPage) => {
@@ -144,6 +176,18 @@
     const gdt = document.getElementById('gdt');
     if (!gdt) return;
 
+    const galleryMeta = {
+      gid: parsed.gid,
+      token: parsed.token,
+      url: parsed.galleryUrl,
+      title: parsed.title,
+      coverUrl: parsed.coverUrl || '',
+      siteCategory: parsed.siteCategory || '',
+      pages: parsed.totalImages || 0,
+      posted: '',
+      tags: Array.isArray(parsed.tags) ? parsed.tags : [],
+    };
+
     const galleryStore = new GalleryStore({
       galleryUrl: parsed.galleryUrl,
       gid: parsed.gid,
@@ -157,6 +201,8 @@
     galleryStore.seedFromParsedGallery(parsed);
 
     let lastReadPage = parsed.items.length > 0 ? parsed.items[0].page : 1;
+    let savedProgress = await Storage.getGalleryProgress(parsed.gid);
+    let favData = Favorites ? await Favorites.getData() : null;
 
     const openAtPage = async (pageNum) => {
       if (activeReader) return;
@@ -183,54 +229,116 @@
         galleryStore,
         imageLoader,
         initialPage: target,
+        galleryMeta,
         onAfterClose: async (closedPage) => {
           lastReadPage = closedPage || lastReadPage;
-          const updatedProgress = await Storage.getGalleryProgress(parsed.gid);
-          renderResumeBar(updatedProgress);
+          savedProgress = await Storage.getGalleryProgress(parsed.gid);
+          renderGalleryBar();
         },
       });
     };
 
-    const renderResumeBar = (progress) => {
+    const renderGalleryBar = () => {
       const existing = document.getElementById(PROGRESS_BAR_ID);
       if (existing) existing.remove();
-      if (!progress || !progress.page || progress.page < 1) return;
-      if (galleryStore.totalImages > 0 && progress.page > galleryStore.totalImages) return;
 
-      injectResumeBarStyle();
+      injectPageBarStyle();
       const bar = document.createElement('div');
       bar.id = PROGRESS_BAR_ID;
 
       const text = document.createElement('div');
       text.className = 'eh-rb-text';
-      const totalLabel = galleryStore.totalImages || progress.total || '?';
-      text.textContent = `上次閱讀進度：第 ${progress.page} / ${totalLabel} 頁`;
+      const hasValidProgress =
+        savedProgress &&
+        savedProgress.page >= 1 &&
+        (galleryStore.totalImages === 0 || savedProgress.page <= galleryStore.totalImages);
+
+      if (hasValidProgress) {
+        const totalLabel = galleryStore.totalImages || savedProgress.total || '?';
+        text.textContent = `上次閱讀進度：第 ${savedProgress.page} / ${totalLabel} 頁`;
+      } else {
+        text.textContent = 'EH Continuous Reader';
+      }
 
       const actions = document.createElement('div');
       actions.className = 'eh-rb-actions';
 
-      const btnContinue = document.createElement('button');
-      btnContinue.className = 'eh-rb-btn';
-      btnContinue.textContent = `📖 繼續閱讀第 ${progress.page} 頁`;
-      btnContinue.addEventListener('click', () => openAtPage(progress.page));
+      if (Favorites && favoritesUI && favData) {
+        const favItem = favData.items[parsed.gid];
+        const catMap = new Map(favData.categories.map((c) => [c.id, c.name]));
+        const catLabel = favItem
+          ? favItem.categoryIds
+              .map((id) => catMap.get(id))
+              .filter(Boolean)
+              .slice(0, 2)
+              .join('、')
+          : '';
+
+        const favGroup = document.createElement('div');
+        favGroup.className = 'eh-rb-fav-group';
+
+        const btnFav = document.createElement('button');
+        btnFav.className = `eh-rb-btn${favItem ? ' fav-active' : ' secondary'}`;
+        btnFav.textContent = favItem
+          ? `♥ 已收藏${catLabel ? ` (${catLabel})` : ''}`
+          : '♡ 收藏此漫畫';
+        btnFav.addEventListener('click', async () => {
+          if (!favData.items[parsed.gid]) {
+            await Favorites.quickAddFavorite(galleryMeta);
+          } else {
+            favoritesUI.openCategoryPopover(favGroup.getBoundingClientRect(), galleryMeta);
+          }
+        });
+
+        const btnFavMenu = document.createElement('button');
+        btnFavMenu.className = `eh-rb-btn${favItem ? ' fav-active' : ' secondary'}`;
+        btnFavMenu.textContent = '▾';
+        btnFavMenu.title = '選擇收藏分類';
+        btnFavMenu.addEventListener('click', () => {
+          favoritesUI.openCategoryPopover(favGroup.getBoundingClientRect(), galleryMeta);
+        });
+
+        favGroup.append(btnFav, btnFavMenu);
+
+        const totalFavs = Object.keys(favData.items).length;
+        const btnLib = document.createElement('button');
+        btnLib.className = 'eh-rb-btn fav-lib';
+        btnLib.textContent = `★ 收藏庫 (${totalFavs})`;
+        btnLib.addEventListener('click', () => favoritesUI.openLibrary());
+
+        actions.append(favGroup, btnLib);
+      }
+
+      if (hasValidProgress) {
+        const btnContinue = document.createElement('button');
+        btnContinue.className = 'eh-rb-btn';
+        btnContinue.textContent = `📖 繼續閱讀第 ${savedProgress.page} 頁`;
+        btnContinue.addEventListener('click', () => openAtPage(savedProgress.page));
+        actions.appendChild(btnContinue);
+      }
 
       const btnStart = document.createElement('button');
-      btnStart.className = 'eh-rb-btn secondary';
+      btnStart.className = hasValidProgress ? 'eh-rb-btn secondary' : 'eh-rb-btn';
       btnStart.textContent = '從第 1 頁開啟閱讀器';
       btnStart.addEventListener('click', () => openAtPage(1));
+      actions.appendChild(btnStart);
 
-      actions.append(btnContinue, btnStart);
       bar.append(text, actions);
 
-      // Insert cleanly right above #gdt (or its parent .gtb pagination wrapper if present)
       const parent = gdt.parentNode;
       if (parent) {
         parent.insertBefore(bar, gdt);
       }
     };
 
-    const savedProgress = await Storage.getGalleryProgress(parsed.gid);
-    renderResumeBar(savedProgress);
+    renderGalleryBar();
+
+    if (Favorites) {
+      Favorites.onChange((nextFavData) => {
+        favData = nextFavData;
+        renderGalleryBar();
+      });
+    }
 
     // Intercept normal left-click on any thumbnail link inside #gdt
     gdt.addEventListener(
@@ -256,6 +364,18 @@
   async function initSingleImagePage() {
     const parsed = Parser.parseSinglePageDocument(document, location.href);
     if (!parsed.gid || !parsed.galleryUrl) return;
+
+    const galleryMeta = {
+      gid: parsed.gid,
+      token: parsed.token,
+      url: parsed.galleryUrl,
+      title: parsed.title,
+      coverUrl: parsed.currentPage === 1 ? parsed.imageUrl : '',
+      siteCategory: '',
+      pages: parsed.totalImages || 0,
+      posted: '',
+      tags: [],
+    };
 
     const galleryStore = new GalleryStore({
       galleryUrl: parsed.galleryUrl,
@@ -283,8 +403,18 @@
       if (metadataInitialized) return;
       metadataInitialized = true;
       try {
-        // Fetch gallery page 0 once to learn accurate itemsPerPage + initial metadata
-        await galleryStore.ensureGalleryPage(0);
+        // Fetch gallery page 0 once to learn accurate itemsPerPage + cover/category/tags metadata
+        const gParsed = await galleryStore.ensureGalleryPage(0);
+        if (gParsed) {
+          galleryMeta.title = gParsed.title || galleryMeta.title;
+          galleryMeta.coverUrl = gParsed.coverUrl || galleryMeta.coverUrl;
+          galleryMeta.siteCategory = gParsed.siteCategory || galleryMeta.siteCategory;
+          galleryMeta.pages = gParsed.totalImages || galleryMeta.pages;
+          galleryMeta.tags = Array.isArray(gParsed.tags) ? gParsed.tags : galleryMeta.tags;
+          if (activeReader) {
+            activeReader.setGalleryMeta(galleryMeta);
+          }
+        }
         // If current page lives on another gallery page, fetch strictly that 1 page too
         const targetGp = galleryStore.getGalleryPageForComicPage(parsed.currentPage);
         if (targetGp > 0 && !galleryStore.isGalleryPageLoaded(targetGp)) {
@@ -321,6 +451,7 @@
         galleryStore,
         imageLoader,
         initialPage: parsed.currentPage,
+        galleryMeta,
         onAfterClose: () => {
           activeImageLoader = null;
         },
@@ -338,6 +469,22 @@
     }
   }
 
+  // === Homepage / List Pages ===
+  function initListPage() {
+    if (!HomeUI) return;
+    const listCheck = Parser.parseListDocument(document, location.href);
+    if (!listCheck.hasList) return;
+
+    activeHome = new HomeUI({
+      parser: Parser,
+      storage: Storage,
+      favorites: Favorites,
+      favoritesUI,
+      settings: currentSettings,
+    });
+    activeHome.init();
+  }
+
   async function init() {
     currentSettings = await Storage.getSettings();
 
@@ -346,12 +493,28 @@
       if (activeReader) {
         activeReader.applyExternalSettings(nextSettings);
       }
+      if (activeHome) {
+        activeHome.applyExternalSettings(nextSettings);
+      }
     });
+
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+      chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+        if (msg && msg.type === 'OPEN_FAVORITES' && favoritesUI) {
+          favoritesUI.openLibrary();
+          sendResponse({ ok: true });
+          return true;
+        }
+        return false;
+      });
+    }
 
     if (/^\/g\/\d+\/[0-9a-fA-F]+/i.test(location.pathname)) {
       initGalleryPage();
     } else if (/^\/s\/[0-9a-fA-F]+\/\d+-\d+/i.test(location.pathname)) {
       initSingleImagePage();
+    } else {
+      initListPage();
     }
   }
 

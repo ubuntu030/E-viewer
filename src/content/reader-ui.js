@@ -23,6 +23,10 @@
       this.galleryStore = opts.galleryStore;
       this.imageLoader = opts.imageLoader;
       this.storage = opts.storage || (root.EHReader && root.EHReader.Storage);
+      this.favorites = opts.favorites || (root.EHReader && root.EHReader.Favorites);
+      this.favoritesUI = opts.favoritesUI || null;
+      this.galleryMeta = opts.galleryMeta || null;
+      this.favoritesData = this.favorites ? this.favorites.makeDefaultData() : null;
       this.styles = opts.styles || (root.EHReader && root.EHReader.READER_STYLES) || '';
       this.initialPage = Math.max(1, Number(opts.initialPage) || 1);
       this.settings = { ...(opts.settings || (this.storage && this.storage.DEFAULT_SETTINGS) || {}) };
@@ -40,6 +44,7 @@
       this.pageSlots = new Map(); // pageNum -> element
       this.unsubStore = null;
       this.unsubLoader = null;
+      this.unsubFav = null;
       this.sidebarObserver = null;
       this.resizeObserver = null;
 
@@ -77,6 +82,18 @@
 
       this.unsubStore = this.galleryStore.onChange((ev) => this._handleStoreEvent(ev));
       this.unsubLoader = this.imageLoader.onUpdate((ev) => this._handleLoaderEvent(ev));
+      if (this.favorites) {
+        this.favorites.getData().then((d) => {
+          if (this.destroyed) return;
+          this.favoritesData = d;
+          this._syncFavoriteButton();
+        });
+        this.unsubFav = this.favorites.onChange((d) => {
+          if (this.destroyed) return;
+          this.favoritesData = d;
+          this._syncFavoriteButton();
+        });
+      }
 
       this.renderSidebar();
       this.renderStrip({ preserveAnchor: false });
@@ -192,6 +209,16 @@
 
       const spacer = el('div', 'eh-tb-spacer');
 
+      const favGroup = el('div', 'eh-fav-group');
+      const btnFav = el('button', 'eh-btn', '♡ 收藏');
+      btnFav.title = '一鍵收藏目前漫畫（已收藏時開啟分類選單）';
+      const btnFavMenu = el('button', 'eh-btn', '▾');
+      btnFavMenu.title = '選擇收藏分類';
+      favGroup.append(btnFav, btnFavMenu);
+
+      const btnFavLib = el('button', 'eh-btn fav-lib', '★ 收藏庫');
+      btnFavLib.title = '開啟漫畫收藏庫';
+
       const btnHideTb = el('button', 'eh-btn eh-btn-icon', '▲');
       btnHideTb.title = '隱藏工具列 (H)';
 
@@ -214,6 +241,8 @@
         el('span', 'eh-tb-sep'),
         pageJump,
         spacer,
+        favGroup,
+        btnFavLib,
         btnHideTb,
         btnClose
       );
@@ -273,6 +302,10 @@
         scrollVal,
         pageInput,
         pageTotal,
+        favGroup,
+        btnFav,
+        btnFavMenu,
+        btnFavLib,
         btnHideTb,
         btnClose,
         viewport,
@@ -439,6 +472,29 @@
         this.els.pageInput.value = String(this.currentPage);
       });
 
+      // Toolbar favorites
+      this.els.btnFav.addEventListener('click', async () => {
+        if (!this.favorites) return;
+        const meta = this._getFavoriteMeta();
+        if (!meta.gid) return;
+        const isFav = Boolean(this.favoritesData && this.favoritesData.items[meta.gid]);
+        if (!isFav) {
+          await this.favorites.quickAddFavorite(meta);
+          this._showToast('已加入收藏');
+        } else if (this.favoritesUI) {
+          this.favoritesUI.openCategoryPopover(this.els.favGroup.getBoundingClientRect(), meta);
+        }
+      });
+      this.els.btnFavMenu.addEventListener('click', () => {
+        if (!this.favoritesUI) return;
+        const meta = this._getFavoriteMeta();
+        if (!meta.gid) return;
+        this.favoritesUI.openCategoryPopover(this.els.favGroup.getBoundingClientRect(), meta);
+      });
+      this.els.btnFavLib.addEventListener('click', () => {
+        if (this.favoritesUI) this.favoritesUI.openLibrary();
+      });
+
       // Toolbar hide/show
       this.els.btnHideTb.addEventListener('click', () => this.toggleToolbar());
       this.els.restoreTb.addEventListener('click', () => this.toggleToolbar());
@@ -588,6 +644,8 @@
 
     _handleKeyDown(e) {
       if (this.destroyed) return;
+      // Do not intercept keys while Favorites modal/popover is open
+      if (this.favoritesUI && this.favoritesUI.isOpen()) return;
       // Inspect composedPath() to see actual target inside Shadow DOM
       const path = e.composedPath ? e.composedPath() : [e.target];
       const realTarget = path[0];
@@ -765,6 +823,40 @@
       this._checkChunkBoundaryAutoLoad(target);
     }
 
+    setGalleryMeta(meta) {
+      this.galleryMeta = { ...(this.galleryMeta || {}), ...(meta || {}) };
+      this._syncFavoriteButton();
+    }
+
+    _getFavoriteMeta() {
+      const base = this.galleryMeta || {};
+      const state1 = this.imageLoader ? this.imageLoader.getState(1) : null;
+      const curState = this.imageLoader ? this.imageLoader.getState(this.currentPage) : null;
+      return {
+        gid: String(base.gid || this.galleryStore.gid || ''),
+        token: base.token || this.galleryStore.token || '',
+        url: base.url || this.galleryStore.galleryUrl || '',
+        title: base.title || this.galleryStore.title || '',
+        coverUrl: base.coverUrl || (state1 && state1.imageUrl) || (curState && curState.imageUrl) || '',
+        siteCategory: base.siteCategory || '',
+        pages: base.pages || this.galleryStore.totalImages || 0,
+        posted: base.posted || '',
+        tags: Array.isArray(base.tags) ? base.tags : [],
+      };
+    }
+
+    _syncFavoriteButton() {
+      if (!this.els.btnFav || !this.favoritesData) return;
+      const gid = String((this.galleryMeta && this.galleryMeta.gid) || this.galleryStore.gid || '');
+      const favItem = gid ? this.favoritesData.items[gid] : null;
+      this.els.btnFav.classList.toggle('fav-active', Boolean(favItem));
+      this.els.btnFav.textContent = favItem ? '♥ 已收藏' : '♡ 收藏';
+      const totalFavs = Object.keys(this.favoritesData.items).length;
+      if (this.els.btnFavLib) {
+        this.els.btnFavLib.textContent = `★ 收藏庫 (${totalFavs})`;
+      }
+    }
+
     close() {
       if (this.destroyed) return;
       this.destroyed = true;
@@ -774,6 +866,7 @@
 
       if (this.unsubStore) this.unsubStore();
       if (this.unsubLoader) this.unsubLoader();
+      if (this.unsubFav) this.unsubFav();
       if (this.sidebarObserver) this.sidebarObserver.disconnect();
       if (this.resizeObserver) this.resizeObserver.disconnect();
       if (this._onKeyDownBound) window.removeEventListener('keydown', this._onKeyDownBound, true);

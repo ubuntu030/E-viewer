@@ -345,6 +345,40 @@
   color: #ffd6de;
 }
 
+.eh-btn.fav-active {
+  background: #4d2232;
+  border-color: #f7768e;
+  color: #ff9cb2;
+}
+
+.eh-btn.fav-lib {
+  background: #3b301f;
+  border-color: #c99742;
+  color: #ffe2a4;
+}
+
+.eh-btn.fav-lib:hover {
+  background: #4c3d27;
+}
+
+.eh-fav-group {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.eh-fav-group .eh-btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.eh-fav-group .eh-btn:last-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: none;
+  padding: 0 6px;
+  min-width: 22px;
+}
+
 .eh-btn-icon {
   min-width: 28px;
   padding: 0 6px;

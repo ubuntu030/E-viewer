@@ -287,3 +287,114 @@ test('Storage defaults scroll steps to 39% and normalizes them independently', (
   assert.equal(clamped.verticalScrollStep, 10);
   assert.equal(clamped.horizontalScrollStep, 100);
 });
+
+test('parseListDocument parses real ExHentai 2026 .itg.gld thumbnail markup and next cursor', () => {
+  const title1 = makeElement({ tag: 'div', text: 'fourT2 futa Sukoya Kana [AI Generated]' });
+  const img1 = makeElement({
+    tag: 'img',
+    attrs: {
+      src: 'https://s.exhentai.org/w/02/889/77028-1t4w6xlr.webp',
+      title: 'fourT2 futa Sukoya Kana [AI Generated]',
+    },
+  });
+  const cat1 = makeElement({ tag: 'div', text: 'Misc', classes: ['cs', 'ct1'] });
+  const posted1 = makeElement({ tag: 'div', text: '2026-12-19 08:44', attrs: { id: 'posted_4416583' } });
+  const a1 = makeElement({ tag: 'a', attrs: { href: 'https://exhentai.org/g/4416583/baa2be8524/' } });
+
+  const card1 = makeElement({ tag: 'div', text: 'Misc 2026-12-19 08:44 94 pages' });
+  card1.querySelector = (sel) => {
+    if (sel === 'a[href*="/g/"]') return a1;
+    if (sel === '.gl4t, .glink') return title1;
+    if (sel === '.gl3t img, img') return img1;
+    if (sel === '.cs') return cat1;
+    if (sel === '[id^="posted_"], .glnew') return posted1;
+    return null;
+  };
+  card1.querySelectorAll = () => [];
+
+  const gridEl = makeElement({ tag: 'div', classes: ['itg', 'gld'] });
+  gridEl.querySelectorAll = (sel) => (sel === '.gl1t' ? [card1] : []);
+
+  const nextEl = makeElement({ tag: 'a', attrs: { id: 'unext', href: 'https://exhentai.org/?next=4416559' } });
+
+  const doc = makeMockDoc({
+    '.itg.gld': [gridEl],
+    'a#unext, a#dnext': [nextEl],
+  });
+
+  const parsed = Parser.parseListDocument(doc, 'https://exhentai.org/');
+  assert.equal(parsed.hasList, true);
+  assert.equal(parsed.mode, 'thumbnail');
+  assert.equal(parsed.nextUrl, 'https://exhentai.org/?next=4416559');
+  assert.equal(parsed.items.length, 1);
+  assert.deepEqual(parsed.items[0], {
+    gid: '4416583',
+    token: 'baa2be8524',
+    url: 'https://exhentai.org/g/4416583/baa2be8524/',
+    title: 'fourT2 futa Sukoya Kana [AI Generated]',
+    coverUrl: 'https://s.exhentai.org/w/02/889/77028-1t4w6xlr.webp',
+    siteCategory: 'Misc',
+    pages: 94,
+    posted: '2026-12-19 08:44',
+    tags: [],
+  });
+});
+
+test('parseListDocument parses table.itg fallback with data-src cover and tags', () => {
+  const a1 = makeElement({ tag: 'a', attrs: { href: 'https://e-hentai.org/g/999001/abcdef1234/' } });
+  const title1 = makeElement({ tag: 'div', text: 'Fallback Table Comic' });
+  const img1 = makeElement({
+    tag: 'img',
+    attrs: { 'data-src': 'https://ehgt.org/t/99/90/999001.jpg', title: 'Fallback Table Comic' },
+  });
+  const cat1 = makeElement({ tag: 'div', text: 'Doujinshi' });
+  const posted1 = makeElement({ tag: 'div', text: '2026-12-01 12:00' });
+  const tag1 = makeElement({ tag: 'div', text: 'full color' });
+
+  const row = makeElement({ tag: 'tr', text: 'Doujinshi 2026-12-01 12:00 32 pages' });
+  row.querySelector = (sel) => {
+    if (sel === 'a[href*="/g/"]') return a1;
+    if (sel === '.glink, .gl4e > a > div') return title1;
+    if (sel.includes('img')) return img1;
+    if (sel === '.cs, .cn') return cat1;
+    if (sel === '[id^="posted_"]') return posted1;
+    return null;
+  };
+  row.querySelectorAll = (sel) => (sel === '.gt, .gtl' ? [tag1] : []);
+
+  const tableEl = makeElement({ tag: 'table', classes: ['itg'] });
+  tableEl.querySelectorAll = (sel) => (sel === 'tr' ? [row] : []);
+
+  const doc = makeMockDoc({
+    'table.itg': [tableEl],
+  });
+
+  const parsed = Parser.parseListDocument(doc, 'https://e-hentai.org/home.php');
+  assert.equal(parsed.hasList, true);
+  assert.equal(parsed.mode, 'table');
+  assert.equal(parsed.nextUrl, null);
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].coverUrl, 'https://ehgt.org/t/99/90/999001.jpg');
+  assert.equal(parsed.items[0].pages, 32);
+  assert.deepEqual(parsed.items[0].tags, ['full color']);
+});
+
+test('parseGalleryDocument extracts coverUrl, siteCategory, and tags', () => {
+  const gd1Div = makeElement({
+    tag: 'div',
+    attrs: { style: 'width:250px;height:355px;background:transparent url(https://s.exhentai.org/w/cover.webp) 0 0 no-repeat' },
+  });
+  const doc = makeMockDoc({
+    '#gn': [makeElement({ tag: 'h1', text: 'Meta Test Gallery' })],
+    '#gd1 > div': [gd1Div],
+    '#gdc .cs, #gdc div': [makeElement({ tag: 'div', text: 'Manga' })],
+    '#taglist .gt a, #taglist .gtl a': [
+      makeElement({ tag: 'a', text: 'chinese' }),
+      makeElement({ tag: 'a', text: 'translated' }),
+    ],
+  });
+  const parsed = Parser.parseGalleryDocument(doc, 'https://exhentai.org/g/111222/aabbccddee/');
+  assert.equal(parsed.coverUrl, 'https://s.exhentai.org/w/cover.webp');
+  assert.equal(parsed.siteCategory, 'Manga');
+  assert.deepEqual(parsed.tags, ['chinese', 'translated']);
+});

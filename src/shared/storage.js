@@ -17,6 +17,9 @@
     sidebarWidth: 220, // 140..420
     sidebarCollapsed: false,
     toolbarHidden: false,
+    homeEnhanced: true,
+    homeInfiniteScroll: true,
+    homeCardSize: 'medium', // 'medium' | 'large'
   });
 
   function hasChromeStorage() {
@@ -58,6 +61,15 @@
         typeof src.toolbarHidden === 'boolean'
           ? src.toolbarHidden
           : DEFAULT_SETTINGS.toolbarHidden,
+      homeEnhanced:
+        typeof src.homeEnhanced === 'boolean'
+          ? src.homeEnhanced
+          : DEFAULT_SETTINGS.homeEnhanced,
+      homeInfiniteScroll:
+        typeof src.homeInfiniteScroll === 'boolean'
+          ? src.homeInfiniteScroll
+          : DEFAULT_SETTINGS.homeInfiniteScroll,
+      homeCardSize: src.homeCardSize === 'large' ? 'large' : 'medium',
     };
   }
 

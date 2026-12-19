@@ -2,13 +2,18 @@
   'use strict';
 
   const Storage = globalThis.EHReader && globalThis.EHReader.Storage;
+  const Favorites = globalThis.EHReader && globalThis.EHReader.Favorites;
   if (!Storage) return;
 
   const els = {
     siteStatus: document.getElementById('site-status'),
     toggleEnabled: document.getElementById('toggle-enabled'),
+    favCount: document.getElementById('fav-count'),
+    btnOpenFavorites: document.getElementById('btn-open-favorites'),
     modeGroup: document.getElementById('mode-group'),
     dirGroup: document.getElementById('dir-group'),
+    homeModeGroup: document.getElementById('home-mode-group'),
+    homeInfGroup: document.getElementById('home-inf-group'),
     zoomSlider: document.getElementById('zoom-slider'),
     zoomDisplay: document.getElementById('zoom-display'),
     gapSlider: document.getElementById('gap-slider'),
@@ -72,10 +77,19 @@
     els.historyCount.textContent = `已記錄 ${count} 本相簿`;
   }
 
+  async function refreshFavoritesCount() {
+    if (!Favorites || !els.favCount) return;
+    const data = await Favorites.getData();
+    const count = Object.keys(data.items).length;
+    els.favCount.textContent = `已收藏 ${count} 本漫畫`;
+  }
+
   function renderSettings(settings) {
     els.toggleEnabled.checked = Boolean(settings.enabled);
     setSegmentedActive(els.modeGroup, settings.readingMode);
     setSegmentedActive(els.dirGroup, settings.horizontalDirection);
+    setSegmentedActive(els.homeModeGroup, settings.homeEnhanced !== false ? 'on' : 'off');
+    setSegmentedActive(els.homeInfGroup, settings.homeInfiniteScroll !== false ? 'on' : 'off');
     els.zoomSlider.value = String(settings.zoom);
     els.zoomDisplay.textContent = `${settings.zoom}%`;
     els.gapSlider.value = String(settings.pageGap);
@@ -91,6 +105,43 @@
     const settings = await Storage.getSettings();
     renderSettings(settings);
     await refreshHistoryCount();
+    await refreshFavoritesCount();
+
+    els.btnOpenFavorites.addEventListener('click', () => {
+      if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.query) return;
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const tab = tabs && tabs[0];
+        if (!tab || !tab.id) {
+          showToast('請先切換到 ExHentai / E-Hentai 分頁');
+          return;
+        }
+        chrome.tabs.sendMessage(tab.id, { type: 'OPEN_FAVORITES' }, () => {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            showToast('請先重新整理或前往 ExHentai / E-Hentai 頁面');
+            return;
+          }
+          window.close();
+        });
+      });
+    });
+
+    els.homeModeGroup.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !btn.dataset.value) return;
+      const homeEnhanced = btn.dataset.value === 'on';
+      const next = await Storage.saveSettings({ homeEnhanced });
+      renderSettings(next);
+      showToast(homeEnhanced ? '首頁強化大圖網格：開啟' : '首頁已切回原版排版');
+    });
+
+    els.homeInfGroup.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !btn.dataset.value) return;
+      const homeInfiniteScroll = btn.dataset.value === 'on';
+      const next = await Storage.saveSettings({ homeInfiniteScroll });
+      renderSettings(next);
+      showToast(homeInfiniteScroll ? '首頁自動無限捲動：開啟' : '首頁自動無限捲動：關閉');
+    });
 
     els.toggleEnabled.addEventListener('change', async () => {
       await Storage.saveSettings({ enabled: els.toggleEnabled.checked });
@@ -165,6 +216,43 @@
       }
       await Storage.clearAllProgress();
       await refreshHistoryCount();
+    await refreshFavoritesCount();
+
+    els.btnOpenFavorites.addEventListener('click', () => {
+      if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.query) return;
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const tab = tabs && tabs[0];
+        if (!tab || !tab.id) {
+          showToast('請先切換到 ExHentai / E-Hentai 分頁');
+          return;
+        }
+        chrome.tabs.sendMessage(tab.id, { type: 'OPEN_FAVORITES' }, () => {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            showToast('請先重新整理或前往 ExHentai / E-Hentai 頁面');
+            return;
+          }
+          window.close();
+        });
+      });
+    });
+
+    els.homeModeGroup.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !btn.dataset.value) return;
+      const homeEnhanced = btn.dataset.value === 'on';
+      const next = await Storage.saveSettings({ homeEnhanced });
+      renderSettings(next);
+      showToast(homeEnhanced ? '首頁強化大圖網格：開啟' : '首頁已切回原版排版');
+    });
+
+    els.homeInfGroup.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !btn.dataset.value) return;
+      const homeInfiniteScroll = btn.dataset.value === 'on';
+      const next = await Storage.saveSettings({ homeInfiniteScroll });
+      renderSettings(next);
+      showToast(homeInfiniteScroll ? '首頁自動無限捲動：開啟' : '首頁自動無限捲動：關閉');
+    });
       showToast('已清除所有閱讀進度');
     });
   }

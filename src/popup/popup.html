@@ -26,6 +26,14 @@
       </label>
     </section>
 
+    <section class="card history-card">
+      <div class="history-info">
+        <span class="label-main">★ 漫畫收藏庫</span>
+        <span id="fav-count" class="label-sub">已收藏 0 本漫畫</span>
+      </div>
+      <button type="button" id="btn-open-favorites" class="btn-fav">開啟收藏庫</button>
+    </section>
+
     <section class="card">
       <div class="section-title">預設閱讀偏好</div>
 
@@ -76,6 +84,22 @@
         </div>
         <input type="range" id="hscroll-slider" min="10" max="100" step="1" value="39">
       </div>
+
+      <div class="field-row">
+        <span class="field-label">首頁強化大圖網格</span>
+        <div class="segmented" id="home-mode-group">
+          <button type="button" data-value="on">開啟強化模式</button>
+          <button type="button" data-value="off">原版排版</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <span class="field-label">首頁自動無限捲動</span>
+        <div class="segmented" id="home-inf-group">
+          <button type="button" data-value="on">開啟</button>
+          <button type="button" data-value="off">關閉</button>
+        </div>
+      </div>
     </section>
 
     <section class="card history-card">
@@ -90,6 +114,7 @@
   </div>
 
   <script src="../shared/storage.js"></script>
+  <script src="../shared/favorites-store.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

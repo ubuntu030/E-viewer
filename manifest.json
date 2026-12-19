@@ -24,17 +24,18 @@
   "content_scripts": [
     {
       "matches": [
-        "https://exhentai.org/g/*",
-        "https://exhentai.org/s/*",
-        "https://e-hentai.org/g/*",
-        "https://e-hentai.org/s/*"
+        "https://exhentai.org/*",
+        "https://e-hentai.org/*"
       ],
       "js": [
         "src/shared/storage.js",
+        "src/shared/favorites-store.js",
         "src/content/parser.js",
         "src/content/gallery-store.js",
         "src/content/image-loader.js",
         "src/content/reader-styles.js",
+        "src/content/favorites-ui.js",
+        "src/content/home-ui.js",
         "src/content/reader-ui.js",
         "src/content/main.js"
       ],
