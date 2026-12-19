@@ -13,6 +13,10 @@
     zoomDisplay: document.getElementById('zoom-display'),
     gapSlider: document.getElementById('gap-slider'),
     gapDisplay: document.getElementById('gap-display'),
+    vScrollSlider: document.getElementById('vscroll-slider'),
+    vScrollDisplay: document.getElementById('vscroll-display'),
+    hScrollSlider: document.getElementById('hscroll-slider'),
+    hScrollDisplay: document.getElementById('hscroll-display'),
     historyCount: document.getElementById('history-count'),
     btnClearHistory: document.getElementById('btn-clear-history'),
     toast: document.getElementById('popup-toast'),
@@ -76,6 +80,10 @@
     els.zoomDisplay.textContent = `${settings.zoom}%`;
     els.gapSlider.value = String(settings.pageGap);
     els.gapDisplay.textContent = `${settings.pageGap}px`;
+    els.vScrollSlider.value = String(settings.verticalScrollStep);
+    els.vScrollDisplay.textContent = `${settings.verticalScrollStep}%`;
+    els.hScrollSlider.value = String(settings.horizontalScrollStep);
+    els.hScrollDisplay.textContent = `${settings.horizontalScrollStep}%`;
   }
 
   async function init() {
@@ -127,6 +135,26 @@
       const pageGap = Number.isFinite(raw) ? raw : 0;
       await Storage.saveSettings({ pageGap });
       showToast(`圖片間距：${pageGap}px`);
+    });
+
+    els.vScrollSlider.addEventListener('input', () => {
+      els.vScrollDisplay.textContent = `${els.vScrollSlider.value}%`;
+    });
+
+    els.vScrollSlider.addEventListener('change', async () => {
+      const verticalScrollStep = Number(els.vScrollSlider.value) || 39;
+      await Storage.saveSettings({ verticalScrollStep });
+      showToast(`直向按鍵捲動距離：${verticalScrollStep}%`);
+    });
+
+    els.hScrollSlider.addEventListener('input', () => {
+      els.hScrollDisplay.textContent = `${els.hScrollSlider.value}%`;
+    });
+
+    els.hScrollSlider.addEventListener('change', async () => {
+      const horizontalScrollStep = Number(els.hScrollSlider.value) || 39;
+      await Storage.saveSettings({ horizontalScrollStep });
+      showToast(`橫向按鍵捲動距離：${horizontalScrollStep}%`);
     });
 
     els.btnClearHistory.addEventListener('click', async () => {

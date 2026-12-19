@@ -263,3 +263,27 @@ test('Storage defaults pageGap to 0 and normalizes bounds', () => {
   assert.equal(Storage.normalizeSettings({ pageGap: 100 }).pageGap, 48);
   assert.equal(Storage.normalizeSettings({ pageGap: 12 }).pageGap, 12);
 });
+
+test('Storage defaults scroll steps to 39% and normalizes them independently', () => {
+  const Storage = require('../src/shared/storage');
+  assert.equal(Storage.DEFAULT_SETTINGS.verticalScrollStep, 39);
+  assert.equal(Storage.DEFAULT_SETTINGS.horizontalScrollStep, 39);
+
+  const defaults = Storage.normalizeSettings({});
+  assert.equal(defaults.verticalScrollStep, 39);
+  assert.equal(defaults.horizontalScrollStep, 39);
+
+  const independent = Storage.normalizeSettings({
+    verticalScrollStep: 25,
+    horizontalScrollStep: 70,
+  });
+  assert.equal(independent.verticalScrollStep, 25);
+  assert.equal(independent.horizontalScrollStep, 70);
+
+  const clamped = Storage.normalizeSettings({
+    verticalScrollStep: 3,
+    horizontalScrollStep: 150,
+  });
+  assert.equal(clamped.verticalScrollStep, 10);
+  assert.equal(clamped.horizontalScrollStep, 100);
+});

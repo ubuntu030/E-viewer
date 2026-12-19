@@ -169,6 +169,19 @@
       gapVal.title = '點擊重設為 0px';
       gapWrap.append(gapLabel, gapSlider, gapVal);
 
+      const scrollWrap = el('div', 'eh-gap-wrap');
+      const scrollLabel = el('span', '', '捲動');
+      const scrollSlider = document.createElement('input');
+      scrollSlider.type = 'range';
+      scrollSlider.className = 'eh-gap-slider';
+      scrollSlider.min = '10';
+      scrollSlider.max = '100';
+      scrollSlider.step = '1';
+      scrollSlider.title = '直向按鍵捲動距離 (10–100%)';
+      const scrollVal = el('span', 'eh-gap-value', '39%');
+      scrollVal.title = '點擊重設為 39%';
+      scrollWrap.append(scrollLabel, scrollSlider, scrollVal);
+
       const pageJump = el('div', 'eh-page-jump');
       const pageInput = document.createElement('input');
       pageInput.type = 'number';
@@ -196,6 +209,8 @@
         zoomWrap,
         el('span', 'eh-tb-sep'),
         gapWrap,
+        el('span', 'eh-tb-sep'),
+        scrollWrap,
         el('span', 'eh-tb-sep'),
         pageJump,
         spacer,
@@ -254,6 +269,8 @@
         zoomVal,
         gapSlider,
         gapVal,
+        scrollSlider,
+        scrollVal,
         pageInput,
         pageTotal,
         btnHideTb,
@@ -302,6 +319,15 @@
       this.els.strip.classList.toggle('gap-zero', gap === 0);
       this.els.gapSlider.value = String(gap);
       this.els.gapVal.textContent = `${gap}px`;
+
+      const stepRaw = isHoriz ? s.horizontalScrollStep : s.verticalScrollStep;
+      const scrollStep = clamp(Number.isFinite(Number(stepRaw)) ? Number(stepRaw) : 39, 10, 100);
+      this.els.scrollSlider.value = String(scrollStep);
+      this.els.scrollSlider.title = isHoriz
+        ? '橫向按鍵捲動距離 (10–100%)'
+        : '直向按鍵捲動距離 (10–100%)';
+      this.els.scrollVal.textContent = `${scrollStep}%`;
+      this.els.scrollVal.title = '點擊重設為 39%';
 
       this.els.toolbar.classList.toggle('hidden', Boolean(s.toolbarHidden));
       this.els.restoreTb.classList.toggle('visible', Boolean(s.toolbarHidden));
@@ -369,6 +395,29 @@
         this._persistSettings({ pageGap: 0 });
         this._applySettingsToDom();
         this._showToast('圖片間距已重設為 0px');
+      });
+
+      // Mode-specific keyboard scroll distance
+      this.els.scrollSlider.addEventListener('input', () => {
+        const isHoriz = this.settings.readingMode === 'horizontal';
+        const step = clamp(Number.isFinite(Number(this.els.scrollSlider.value)) ? Number(this.els.scrollSlider.value) : 39, 10, 100);
+        if (isHoriz) {
+          this.settings.horizontalScrollStep = step;
+        } else {
+          this.settings.verticalScrollStep = step;
+        }
+        this.els.scrollVal.textContent = `${step}%`;
+      });
+      this.els.scrollSlider.addEventListener('change', () => {
+        const isHoriz = this.settings.readingMode === 'horizontal';
+        const step = clamp(Number.isFinite(Number(this.els.scrollSlider.value)) ? Number(this.els.scrollSlider.value) : 39, 10, 100);
+        this._persistSettings(isHoriz ? { horizontalScrollStep: step } : { verticalScrollStep: step });
+      });
+      this.els.scrollVal.addEventListener('click', () => {
+        const isHoriz = this.settings.readingMode === 'horizontal';
+        this._persistSettings(isHoriz ? { horizontalScrollStep: 39 } : { verticalScrollStep: 39 });
+        this._applySettingsToDom();
+        this._showToast(isHoriz ? '橫向捲動距離已重設為 39%' : '直向捲動距離已重設為 39%');
       });
 
       // Jump to page input
@@ -574,12 +623,13 @@
       const isRtl = this.settings.horizontalDirection === 'rtl';
 
       if (!isHoriz) {
+        const vStep = Math.max(40, Math.round(this.els.viewport.clientHeight * ((Number(this.settings.verticalScrollStep) || 39) / 100)));
         if (key === 'ArrowDown' || lower === 's' || (key === ' ' && !e.shiftKey)) {
           e.preventDefault();
-          this.els.viewport.scrollBy({ top: Math.round(this.els.viewport.clientHeight * 0.78), behavior: 'smooth' });
+          this.els.viewport.scrollBy({ top: vStep, behavior: 'smooth' });
         } else if (key === 'ArrowUp' || lower === 'w' || (key === ' ' && e.shiftKey)) {
           e.preventDefault();
-          this.els.viewport.scrollBy({ top: -Math.round(this.els.viewport.clientHeight * 0.78), behavior: 'smooth' });
+          this.els.viewport.scrollBy({ top: -vStep, behavior: 'smooth' });
         } else if (key === 'ArrowRight' || lower === 'd') {
           e.preventDefault();
           this.jumpToPage(this.currentPage + 1);
@@ -588,7 +638,15 @@
           this.jumpToPage(this.currentPage - 1);
         }
       } else {
-        if (key === ' ' && !e.shiftKey) {
+        const hStep = Math.max(40, Math.round(this.els.viewport.clientHeight * ((Number(this.settings.horizontalScrollStep) || 39) / 100)));
+        const dirSign = isRtl ? -1 : 1;
+        if (key === 'ArrowDown' || lower === 's') {
+          e.preventDefault();
+          this.els.viewport.scrollBy({ left: hStep * dirSign, behavior: 'smooth' });
+        } else if (key === 'ArrowUp' || lower === 'w') {
+          e.preventDefault();
+          this.els.viewport.scrollBy({ left: -hStep * dirSign, behavior: 'smooth' });
+        } else if (key === ' ' && !e.shiftKey) {
           e.preventDefault();
           this.jumpToPage(this.currentPage + 1);
         } else if (key === ' ' && e.shiftKey) {

@@ -12,6 +12,8 @@
     fitMode: 'fit-width', // 'fit-width' | 'fit-height' | 'original'
     zoom: 100, // 50..200
     pageGap: 0, // 0..48
+    verticalScrollStep: 39, // 10..100 (% of viewport height)
+    horizontalScrollStep: 39, // 10..100 (% of viewport height)
     sidebarWidth: 220, // 140..420
     sidebarCollapsed: false,
     toolbarHidden: false,
@@ -45,6 +47,8 @@
       fitMode,
       zoom: clampNumber(src.zoom, 50, 200, DEFAULT_SETTINGS.zoom),
       pageGap: clampNumber(src.pageGap, 0, 48, DEFAULT_SETTINGS.pageGap),
+      verticalScrollStep: clampNumber(src.verticalScrollStep, 10, 100, DEFAULT_SETTINGS.verticalScrollStep),
+      horizontalScrollStep: clampNumber(src.horizontalScrollStep, 10, 100, DEFAULT_SETTINGS.horizontalScrollStep),
       sidebarWidth: clampNumber(src.sidebarWidth, 140, 420, DEFAULT_SETTINGS.sidebarWidth),
       sidebarCollapsed:
         typeof src.sidebarCollapsed === 'boolean'
