@@ -22,6 +22,7 @@
     homeCardSize: 'medium', // 'medium' | 'large'
     homeScrollStep: 40, // 10..150 (% of window height)
     homeFastScrollStep: 100, // 30..300 (% of window height)
+    homeFloatingScrollBtn: true,
     favoritesHoverTags: true,
     favoritesFullscreen: true,
     favoritesCardSize: 'medium', // 'small' | 'medium' | 'large'
@@ -77,6 +78,10 @@
       homeCardSize: src.homeCardSize === 'large' ? 'large' : 'medium',
       homeScrollStep: clampNumber(src.homeScrollStep, 10, 150, DEFAULT_SETTINGS.homeScrollStep),
       homeFastScrollStep: clampNumber(src.homeFastScrollStep, 30, 300, DEFAULT_SETTINGS.homeFastScrollStep),
+      homeFloatingScrollBtn:
+        typeof src.homeFloatingScrollBtn === 'boolean'
+          ? src.homeFloatingScrollBtn
+          : DEFAULT_SETTINGS.homeFloatingScrollBtn,
       favoritesHoverTags:
         typeof src.favoritesHoverTags === 'boolean'
           ? src.favoritesHoverTags

@@ -479,3 +479,11 @@ test('Storage defaults homepage scroll steps (40% / 100%) and clamps bounds inde
   assert.equal(clampedHigh.homeScrollStep, 150);
   assert.equal(clampedHigh.homeFastScrollStep, 30);
 });
+
+test('Storage defaults homeFloatingScrollBtn to true and preserves false', () => {
+  const Storage = require('../src/shared/storage');
+  assert.equal(Storage.DEFAULT_SETTINGS.homeFloatingScrollBtn, true);
+  assert.equal(Storage.normalizeSettings({}).homeFloatingScrollBtn, true);
+  assert.equal(Storage.normalizeSettings({ homeFloatingScrollBtn: false }).homeFloatingScrollBtn, false);
+  assert.equal(Storage.normalizeSettings({ homeFloatingScrollBtn: true }).homeFloatingScrollBtn, true);
+});

@@ -347,6 +347,159 @@
   animation: eh-spin 0.8s linear infinite;
 }
 @keyframes eh-spin { to { transform: rotate(360deg); } }
+
+/* Top-right floating scroll settings icon & panel */
+.eh-float-wrap {
+  position: fixed;
+  top: 14px;
+  right: 4px;
+  z-index: 2147483620;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.eh-float-wrap.hidden {
+  display: none;
+}
+.eh-float-fab {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(122, 162, 247, 0.45);
+  background: rgba(37, 40, 49, 0.84);
+  color: #e8eaed;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  backdrop-filter: blur(5px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.eh-float-fab:hover {
+  background: rgba(47, 67, 110, 0.96);
+  border-color: #7aa2f7;
+  transform: scale(1.05);
+}
+.eh-float-wrap.light .eh-float-fab {
+  background: rgba(242, 239, 234, 0.9);
+  border-color: #9e937f;
+  color: #3a3630;
+}
+.eh-float-wrap.light .eh-float-fab:hover {
+  background: #e5e0d4;
+  border-color: #5c0d11;
+}
+.eh-float-fab.hidden {
+  display: none;
+}
+.eh-float-panel {
+  width: 248px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #4d5466;
+  background: rgba(35, 38, 46, 0.96);
+  color: #e8eaed;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+.eh-float-wrap.light .eh-float-panel {
+  background: rgba(248, 245, 239, 0.97);
+  border-color: #b4aa96;
+  color: #3a3630;
+}
+.eh-float-panel.open {
+  display: flex;
+}
+.eh-fp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #3c4252;
+}
+.eh-float-wrap.light .eh-fp-head {
+  border-bottom-color: #d4cbb9;
+}
+.eh-fp-title {
+  font-size: 12px;
+  font-weight: 700;
+}
+.eh-fp-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #aeb6c7;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.eh-fp-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.eh-float-wrap.light .eh-fp-close { color: #665f52; }
+.eh-float-wrap.light .eh-fp-close:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: #2b2620;
+}
+.eh-fp-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.eh-fp-label-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #cfd4de;
+}
+.eh-float-wrap.light .eh-fp-label-line { color: #4a443b; }
+.eh-fp-slider {
+  width: 100%;
+  accent-color: #7aa2f7;
+  cursor: pointer;
+}
+.eh-fp-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px solid #3c4252;
+}
+.eh-float-wrap.light .eh-fp-foot { border-top-color: #d4cbb9; }
+.eh-fp-hide-btn {
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid #4d5466;
+  background: #2f3440;
+  color: #cfd4de;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.eh-fp-hide-btn:hover {
+  background: #3d4352;
+  color: #fff;
+}
+.eh-float-wrap.light .eh-fp-hide-btn {
+  background: #e6e2d8;
+  border-color: #a89f8b;
+  color: #3a3630;
+}
 `;
 
   class HomeUI {
@@ -376,6 +529,7 @@
       this.observer = null;
       this.unsubFav = null;
       this._onKeyDownBound = null;
+      this.floatingPanelOpen = false;
     }
 
     init() {
@@ -500,6 +654,10 @@
         const v = clampLocal(scrollSlider.value, 10, 150, 40);
         this.settings.homeScrollStep = v;
         scrollVal.textContent = `${v}%`;
+        if (this.els.fpScrollSlider) {
+          this.els.fpScrollSlider.value = String(v);
+          this.els.fpScrollVal.textContent = `${v}%`;
+        }
       });
       scrollSlider.addEventListener('change', () => {
         const v = clampLocal(scrollSlider.value, 10, 150, 40);
@@ -526,6 +684,10 @@
         const v = clampLocal(fastSlider.value, 30, 300, 100);
         this.settings.homeFastScrollStep = v;
         fastVal.textContent = `${v}%`;
+        if (this.els.fpFastSlider) {
+          this.els.fpFastSlider.value = String(v);
+          this.els.fpFastVal.textContent = `${v}%`;
+        }
       });
       fastSlider.addEventListener('change', () => {
         const v = clampLocal(fastSlider.value, 30, 300, 100);
@@ -540,12 +702,21 @@
       leftGroup.append(btnEnhanced, btnSizeM, btnSizeL, btnInf, scrollWrap, fastWrap);
 
       const status = el('span', 'eh-hb-status', '');
+      const btnFloatToggle = el('button', 'eh-hb-btn', '浮動鈕：開');
+      btnFloatToggle.title = '顯示或隱藏右上角浮動捲動設定圖示';
+      btnFloatToggle.addEventListener('click', () => {
+        const next = this.settings.homeFloatingScrollBtn === false;
+        if (!next) this.floatingPanelOpen = false;
+        this._persistSettings({ homeFloatingScrollBtn: next });
+        this._applyLayoutState();
+      });
+
       const btnLib = el('button', 'eh-hb-btn fav-lib', '★ 收藏庫 (0)');
       btnLib.addEventListener('click', () => {
         if (this.favoritesUI) this.favoritesUI.openLibrary();
       });
 
-      rightGroup.append(status, btnLib);
+      rightGroup.append(status, btnFloatToggle, btnLib);
       bar.append(leftGroup, rightGroup);
 
       // Enhanced Grid
@@ -562,7 +733,98 @@
       btnLoadMore.addEventListener('click', () => this.loadNextPage({ manual: true }));
       footer.append(sentinel, spinner, footerText, btnLoadMore);
 
-      shadow.append(bar, grid, footer);
+      // Top-right floating scroll settings icon & expandable panel
+      const floatWrap = el('div', `eh-float-wrap${this.isLightTheme ? ' light' : ''}`);
+      const floatFab = el('button', 'eh-float-fab', '⚙');
+      floatFab.type = 'button';
+      floatFab.title = '首頁上下／左右鍵捲動距離設定';
+      floatFab.addEventListener('click', () => {
+        this.floatingPanelOpen = true;
+        this._applyLayoutState();
+      });
+
+      const floatPanel = el('div', 'eh-float-panel');
+      const fpHead = el('div', 'eh-fp-head');
+      fpHead.appendChild(el('span', 'eh-fp-title', '首頁按鍵捲動距離'));
+      const fpClose = el('button', 'eh-fp-close', '✕');
+      fpClose.type = 'button';
+      fpClose.title = '收合為浮動圖示';
+      fpClose.addEventListener('click', () => {
+        this.floatingPanelOpen = false;
+        this._applyLayoutState();
+      });
+      fpHead.appendChild(fpClose);
+
+      const fpRow1 = el('div', 'eh-fp-row');
+      const fpLine1 = el('div', 'eh-fp-label-line');
+      const fpScrollVal = el('span', 'eh-hb-slider-val', '40%');
+      fpScrollVal.title = '點擊重設為 40%';
+      fpLine1.append(el('span', '', '上下鍵 (↑/↓, W/S)'), fpScrollVal);
+      const fpScrollSlider = document.createElement('input');
+      fpScrollSlider.type = 'range';
+      fpScrollSlider.className = 'eh-fp-slider';
+      fpScrollSlider.min = '10';
+      fpScrollSlider.max = '150';
+      fpScrollSlider.step = '5';
+      fpScrollSlider.addEventListener('input', () => {
+        const v = clampLocal(fpScrollSlider.value, 10, 150, 40);
+        this.settings.homeScrollStep = v;
+        scrollSlider.value = String(v);
+        scrollVal.textContent = `${v}%`;
+        fpScrollVal.textContent = `${v}%`;
+      });
+      fpScrollSlider.addEventListener('change', () => {
+        const v = clampLocal(fpScrollSlider.value, 10, 150, 40);
+        this._persistSettings({ homeScrollStep: v });
+      });
+      fpScrollVal.addEventListener('click', () => {
+        this._persistSettings({ homeScrollStep: 40 });
+        this._applyLayoutState();
+      });
+      fpRow1.append(fpLine1, fpScrollSlider);
+
+      const fpRow2 = el('div', 'eh-fp-row');
+      const fpLine2 = el('div', 'eh-fp-label-line');
+      const fpFastVal = el('span', 'eh-hb-slider-val', '100%');
+      fpFastVal.title = '點擊重設為 100%';
+      fpLine2.append(el('span', '', '左右鍵快捲 (→/←, D/A)'), fpFastVal);
+      const fpFastSlider = document.createElement('input');
+      fpFastSlider.type = 'range';
+      fpFastSlider.className = 'eh-fp-slider';
+      fpFastSlider.min = '30';
+      fpFastSlider.max = '300';
+      fpFastSlider.step = '5';
+      fpFastSlider.addEventListener('input', () => {
+        const v = clampLocal(fpFastSlider.value, 30, 300, 100);
+        this.settings.homeFastScrollStep = v;
+        fastSlider.value = String(v);
+        fastVal.textContent = `${v}%`;
+        fpFastVal.textContent = `${v}%`;
+      });
+      fpFastSlider.addEventListener('change', () => {
+        const v = clampLocal(fpFastSlider.value, 30, 300, 100);
+        this._persistSettings({ homeFastScrollStep: v });
+      });
+      fpFastVal.addEventListener('click', () => {
+        this._persistSettings({ homeFastScrollStep: 100 });
+        this._applyLayoutState();
+      });
+      fpRow2.append(fpLine2, fpFastSlider);
+
+      const fpFoot = el('div', 'eh-fp-foot');
+      const fpHideBtn = el('button', 'eh-fp-hide-btn', '隱藏浮動按鈕');
+      fpHideBtn.type = 'button';
+      fpHideBtn.addEventListener('click', () => {
+        this.floatingPanelOpen = false;
+        this._persistSettings({ homeFloatingScrollBtn: false });
+        this._applyLayoutState();
+      });
+      fpFoot.appendChild(fpHideBtn);
+
+      floatPanel.append(fpHead, fpRow1, fpRow2, fpFoot);
+      floatWrap.append(floatFab, floatPanel);
+
+      shadow.append(bar, grid, footer, floatWrap);
 
       // Insert cleanly before native .itg (keeps #toppane and #searchbox intact!)
       const parent = listEl.parentNode;
@@ -583,6 +845,7 @@
         fastSlider,
         fastVal,
         status,
+        btnFloatToggle,
         btnLib,
         grid,
         footer,
@@ -590,6 +853,13 @@
         footerText,
         spinner,
         btnLoadMore,
+        floatWrap,
+        floatFab,
+        floatPanel,
+        fpScrollSlider,
+        fpScrollVal,
+        fpFastSlider,
+        fpFastVal,
       };
     }
 
@@ -648,11 +918,23 @@
       const sStep = Number.isFinite(sRaw) ? Math.min(150, Math.max(10, Math.round(sRaw))) : 40;
       this.els.scrollSlider.value = String(sStep);
       this.els.scrollVal.textContent = `${sStep}%`;
+      this.els.fpScrollSlider.value = String(sStep);
+      this.els.fpScrollVal.textContent = `${sStep}%`;
 
       const fRaw = Number(this.settings.homeFastScrollStep);
       const fStep = Number.isFinite(fRaw) ? Math.min(300, Math.max(30, Math.round(fRaw))) : 100;
       this.els.fastSlider.value = String(fStep);
       this.els.fastVal.textContent = `${fStep}%`;
+      this.els.fpFastSlider.value = String(fStep);
+      this.els.fpFastVal.textContent = `${fStep}%`;
+
+      const showFloat = this.settings.homeFloatingScrollBtn !== false;
+      this.els.btnFloatToggle.classList.toggle('active', showFloat);
+      this.els.btnFloatToggle.textContent = showFloat ? '浮動鈕：開' : '浮動鈕：關';
+      this.els.floatWrap.classList.toggle('hidden', !showFloat);
+      if (!showFloat) this.floatingPanelOpen = false;
+      this.els.floatFab.classList.toggle('hidden', this.floatingPanelOpen);
+      this.els.floatPanel.classList.toggle('open', this.floatingPanelOpen);
 
       this._updateFooter();
     }

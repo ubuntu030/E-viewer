@@ -14,6 +14,7 @@
     dirGroup: document.getElementById('dir-group'),
     homeModeGroup: document.getElementById('home-mode-group'),
     homeInfGroup: document.getElementById('home-inf-group'),
+    homeFloatGroup: document.getElementById('home-float-group'),
     homeScrollSlider: document.getElementById('home-scroll-slider'),
     homeScrollDisplay: document.getElementById('home-scroll-display'),
     homeFastSlider: document.getElementById('home-fast-slider'),
@@ -94,6 +95,7 @@
     setSegmentedActive(els.dirGroup, settings.horizontalDirection);
     setSegmentedActive(els.homeModeGroup, settings.homeEnhanced !== false ? 'on' : 'off');
     setSegmentedActive(els.homeInfGroup, settings.homeInfiniteScroll !== false ? 'on' : 'off');
+    setSegmentedActive(els.homeFloatGroup, settings.homeFloatingScrollBtn !== false ? 'on' : 'off');
     els.homeScrollSlider.value = String(settings.homeScrollStep);
     els.homeScrollDisplay.textContent = `${settings.homeScrollStep}%`;
     els.homeFastSlider.value = String(settings.homeFastScrollStep);
@@ -149,6 +151,15 @@
       const next = await Storage.saveSettings({ homeInfiniteScroll });
       renderSettings(next);
       showToast(homeInfiniteScroll ? '首頁自動無限捲動：開啟' : '首頁自動無限捲動：關閉');
+    });
+
+    els.homeFloatGroup.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !btn.dataset.value) return;
+      const homeFloatingScrollBtn = btn.dataset.value === 'on';
+      const next = await Storage.saveSettings({ homeFloatingScrollBtn });
+      renderSettings(next);
+      showToast(homeFloatingScrollBtn ? '首頁浮動捲動按鈕：顯示' : '首頁浮動捲動按鈕：隱藏');
     });
 
     els.homeScrollSlider.addEventListener('input', () => {
