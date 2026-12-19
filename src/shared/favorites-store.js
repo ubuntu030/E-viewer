@@ -27,6 +27,23 @@
     return String(name || '').trim().slice(0, 60);
   }
 
+  const MAX_TAGS_PER_ITEM = 100;
+
+  function normalizeTagList(rawTags) {
+    if (!Array.isArray(rawTags)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of rawTags) {
+      const t = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        out.push(t);
+        if (out.length >= MAX_TAGS_PER_ITEM) break;
+      }
+    }
+    return out;
+  }
+
   function normalizeItem(gidKey, raw, validCatIds) {
     if (!raw || typeof raw !== 'object') return null;
     const gid = String(raw.gid || gidKey || '').trim();
@@ -46,12 +63,7 @@
       categoryIds.push(DEFAULT_CATEGORY_ID);
     }
 
-    const tags = Array.isArray(raw.tags)
-      ? raw.tags
-          .map((t) => String(t || '').trim())
-          .filter(Boolean)
-          .slice(0, 20)
-      : [];
+    const tags = normalizeTagList(raw.tags);
 
     const now = Date.now();
     return {
@@ -210,7 +222,10 @@
       siteCategory: String(m.siteCategory || base.siteCategory || '').trim(),
       pages: Math.max(Number(m.pages) || 0, Number(base.pages) || 0),
       posted: String(m.posted || base.posted || '').trim(),
-      tags: Array.isArray(m.tags) && m.tags.length > 0 ? m.tags.slice(0, 20) : Array.isArray(base.tags) ? base.tags : [],
+      tags:
+        Array.isArray(m.tags) && m.tags.length > 0
+          ? normalizeTagList(m.tags)
+          : normalizeTagList(base.tags),
       addedAt: base.addedAt || now,
       updatedAt: now,
     };
@@ -483,10 +498,254 @@
     return res;
   }
 
+  function bulkMoveItemsInData(data, gids, targetCatId, fromCatId) {
+    const next = normalizeData(data);
+    const target = String(targetCatId || '').trim();
+    const validIds = new Set(next.categories.map((c) => c.id));
+    if (!target || !validIds.has(target)) {
+      return { data: next, movedCount: 0, error: '找不到目標分類' };
+    }
+
+    const from = String(fromCatId || '').trim();
+    const uniqueGids = Array.from(new Set((Array.isArray(gids) ? gids : []).map((g) => String(g || '').trim()).filter(Boolean)));
+    const now = Date.now();
+    let movedCount = 0;
+
+    for (const gid of uniqueGids) {
+      const item = next.items[gid];
+      if (!item) continue;
+
+      let nextCats;
+      if (from && from !== 'all') {
+        nextCats = item.categoryIds.filter((cid) => cid !== from);
+        if (!nextCats.includes(target)) nextCats.push(target);
+      } else {
+        nextCats = [target];
+      }
+      item.categoryIds = nextCats;
+      item.updatedAt = now;
+      movedCount++;
+    }
+
+    if (movedCount > 0) {
+      next.lastCategoryId = target;
+    }
+    return { data: next, movedCount };
+  }
+
+  function bulkAddItemsToCategoryInData(data, gids, targetCatId) {
+    const next = normalizeData(data);
+    const target = String(targetCatId || '').trim();
+    const validIds = new Set(next.categories.map((c) => c.id));
+    if (!target || !validIds.has(target)) {
+      return { data: next, updatedCount: 0, error: '找不到目標分類' };
+    }
+
+    const uniqueGids = Array.from(new Set((Array.isArray(gids) ? gids : []).map((g) => String(g || '').trim()).filter(Boolean)));
+    const now = Date.now();
+    let updatedCount = 0;
+
+    for (const gid of uniqueGids) {
+      const item = next.items[gid];
+      if (!item) continue;
+      if (!item.categoryIds.includes(target)) {
+        item.categoryIds.push(target);
+        item.updatedAt = now;
+        updatedCount++;
+      }
+    }
+
+    if (uniqueGids.length > 0) {
+      next.lastCategoryId = target;
+    }
+    return { data: next, updatedCount };
+  }
+
+  function bulkRemoveFavoritesInData(data, gids) {
+    const next = normalizeData(data);
+    const uniqueGids = Array.from(new Set((Array.isArray(gids) ? gids : []).map((g) => String(g || '').trim()).filter(Boolean)));
+    let removedCount = 0;
+    for (const gid of uniqueGids) {
+      if (next.items[gid]) {
+        delete next.items[gid];
+        removedCount++;
+      }
+    }
+    return { data: next, removedCount };
+  }
+
+  function updateItemTagsInData(data, gid, tags) {
+    const next = normalizeData(data);
+    const key = String(gid || '').trim();
+    const item = next.items[key];
+    if (!item) return { data: next, updated: false };
+
+    const normalizedTags = normalizeTagList(tags);
+    const prevKey = (item.tags || []).join('|');
+    const nextKey = normalizedTags.join('|');
+    if (prevKey === nextKey) return { data: next, updated: false };
+
+    item.tags = normalizedTags;
+    item.updatedAt = Date.now();
+    return { data: next, updated: true };
+  }
+
+  function splitTagNamespace(tag) {
+    const clean = String(tag || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const colonIdx = clean.indexOf(':');
+    if (colonIdx > 0) {
+      return {
+        namespace: clean.slice(0, colonIdx).trim(),
+        name: clean.slice(colonIdx + 1).trim(),
+      };
+    }
+    return { namespace: 'other', name: clean };
+  }
+
+  function itemMatchesTag(item, rawTag) {
+    const target = String(rawTag || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!target || !item || !Array.isArray(item.tags)) return false;
+    const hasNs = target.includes(':');
+    for (const t of item.tags) {
+      const normalized = String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (!normalized) continue;
+      if (normalized === target) return true;
+      if (!hasNs && normalized.endsWith(`:${target}`)) return true;
+    }
+    return false;
+  }
+
+  function filterFavorites(items, options) {
+    const opts = options || {};
+    const list = Array.isArray(items) ? items : Object.values(items || {});
+    const categoryId = String(opts.categoryId || 'all');
+    const q = String(opts.search || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const includeTags = Array.isArray(opts.includeTags)
+      ? opts.includeTags.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    const excludeTags = Array.isArray(opts.excludeTags)
+      ? opts.excludeTags.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    const tagMatchMode = opts.tagMatchMode === 'or' ? 'or' : 'and';
+
+    return list.filter((item) => {
+      if (!item) return false;
+      if (categoryId !== 'all' && !item.categoryIds.includes(categoryId)) return false;
+
+      if (q) {
+        const titleHit = String(item.title || '').toLowerCase().includes(q);
+        const catHit = String(item.siteCategory || '').toLowerCase().includes(q);
+        const tagHit = (item.tags || []).some((t) => String(t || '').toLowerCase().includes(q));
+        if (!titleHit && !catHit && !tagHit) return false;
+      }
+
+      if (excludeTags.length > 0) {
+        for (const ex of excludeTags) {
+          if (itemMatchesTag(item, ex)) return false;
+        }
+      }
+
+      if (includeTags.length > 0) {
+        if (tagMatchMode === 'or') {
+          if (!includeTags.some((inc) => itemMatchesTag(item, inc))) return false;
+        } else {
+          if (!includeTags.every((inc) => itemMatchesTag(item, inc))) return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
+  function collectTagFacets(items) {
+    const list = Array.isArray(items) ? items : Object.values(items || {});
+    const tagCounts = new Map();
+    const nsMap = new Map();
+
+    for (const item of list) {
+      if (!item || !Array.isArray(item.tags)) continue;
+      const seenInItem = new Set();
+      for (const raw of item.tags) {
+        const tag = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (!tag || seenInItem.has(tag)) continue;
+        seenInItem.add(tag);
+        tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+      }
+    }
+
+    const allTags = [];
+    for (const [tag, count] of tagCounts.entries()) {
+      const { namespace, name } = splitTagNamespace(tag);
+      const entry = { tag, namespace, label: name || tag, count };
+      allTags.push(entry);
+      if (!nsMap.has(namespace)) {
+        nsMap.set(namespace, { name: namespace, totalCount: 0, tags: [] });
+      }
+      const bucket = nsMap.get(namespace);
+      bucket.totalCount += count;
+      bucket.tags.push(entry);
+    }
+
+    allTags.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    const namespaces = Array.from(nsMap.values()).map((bucket) => {
+      bucket.tags.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+      return bucket;
+    });
+    const preferredOrder = ['parody', 'character', 'female', 'male', 'artist', 'group', 'language', 'reclass', 'mixed', 'other'];
+    namespaces.sort((a, b) => {
+      const ia = preferredOrder.indexOf(a.name);
+      const ib = preferredOrder.indexOf(b.name);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return b.totalCount - a.totalCount || a.name.localeCompare(b.name);
+    });
+
+    return { namespaces, allTags };
+  }
+
+  async function bulkMoveItems(gids, targetCatId, fromCatId, adapter) {
+    const data = await getData(adapter);
+    const res = bulkMoveItemsInData(data, gids, targetCatId, fromCatId);
+    if (!res.error && res.movedCount > 0) {
+      await saveData(res.data, adapter);
+    }
+    return res;
+  }
+
+  async function bulkAddItemsToCategory(gids, targetCatId, adapter) {
+    const data = await getData(adapter);
+    const res = bulkAddItemsToCategoryInData(data, gids, targetCatId);
+    if (!res.error) {
+      await saveData(res.data, adapter);
+    }
+    return res;
+  }
+
+  async function bulkRemoveFavorites(gids, adapter) {
+    const data = await getData(adapter);
+    const res = bulkRemoveFavoritesInData(data, gids);
+    if (res.removedCount > 0) {
+      await saveData(res.data, adapter);
+    }
+    return res;
+  }
+
+  async function updateItemTags(gid, tags, adapter) {
+    const data = await getData(adapter);
+    const res = updateItemTagsInData(data, gid, tags);
+    if (res.updated) {
+      await saveData(res.data, adapter);
+    }
+    return res;
+  }
+
   const FavoritesAPI = {
     FAVORITES_KEY,
     DEFAULT_CATEGORY_ID,
     DEFAULT_CATEGORY_NAME,
+    MAX_TAGS_PER_ITEM,
+    normalizeTagList,
     makeDefaultData,
     normalizeData,
     getData,
@@ -498,12 +757,24 @@
     createCategoryInData,
     renameCategoryInData,
     deleteCategoryInData,
+    bulkMoveItemsInData,
+    bulkAddItemsToCategoryInData,
+    bulkRemoveFavoritesInData,
+    updateItemTagsInData,
+    splitTagNamespace,
+    itemMatchesTag,
+    filterFavorites,
+    collectTagFacets,
     quickAddFavorite,
     setItemCategories,
     removeFavorite,
     createCategory,
     renameCategory,
     deleteCategory,
+    bulkMoveItems,
+    bulkAddItemsToCategory,
+    bulkRemoveFavorites,
+    updateItemTags,
     exportJson,
     mergeImportedJson,
   };

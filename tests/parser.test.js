@@ -398,3 +398,30 @@ test('parseGalleryDocument extracts coverUrl, siteCategory, and tags', () => {
   assert.equal(parsed.siteCategory, 'Manga');
   assert.deepEqual(parsed.tags, ['chinese', 'translated']);
 });
+
+test('parseGalleryDocument extracts full namespace tags from real #taglist tr markup', () => {
+  const makeTagRow = (nsLabel, tagText, href, id) => {
+    const tc = makeElement({ tag: 'td', text: nsLabel, classes: ['tc'] });
+    const a = makeElement({ tag: 'a', text: tagText, attrs: { href, id } });
+    const tr = makeElement({ tag: 'tr' });
+    tr.querySelector = (sel) => (sel === 'td.tc' ? tc : null);
+    tr.querySelectorAll = (sel) => (sel.includes('.gt a') ? [a] : []);
+    return tr;
+  };
+
+  const doc = makeMockDoc({
+    '#gn': [makeElement({ tag: 'h1', text: 'One Piece Sample' })],
+    '#taglist tr': [
+      makeTagRow('parody:', 'one piece', 'https://exhentai.org/tag/parody:one+piece', 'ta_parody:one_piece'),
+      makeTagRow('character:', 'nico robin', 'https://exhentai.org/tag/character:nico+robin', 'ta_character:nico_robin'),
+      makeTagRow('other:', 'ai generated', 'https://exhentai.org/tag/other:ai+generated', 'ta_other:ai_generated'),
+    ],
+  });
+
+  const parsed = Parser.parseGalleryDocument(doc, 'https://exhentai.org/g/4416510/7f00b25f4d/');
+  assert.deepEqual(parsed.tags, [
+    'parody:one piece',
+    'character:nico robin',
+    'other:ai generated',
+  ]);
+});

@@ -333,12 +333,7 @@
     const catEl = doc.querySelector('#gdc .cs, #gdc div');
     const siteCategory = ((catEl && catEl.textContent) || '').trim();
 
-    const tagEls = doc.querySelectorAll('#taglist .gt a, #taglist .gtl a');
-    const tags = [];
-    for (let i = 0; i < tagEls.length && tags.length < 12; i++) {
-      const t = (tagEls[i].textContent || '').trim();
-      if (t) tags.push(t);
-    }
+    const tags = extractNamespaceTagsFromGalleryDoc(doc);
 
     return {
       origin: urlInfo ? urlInfo.origin : '',
@@ -438,12 +433,85 @@
     return m ? parseInt(m[1].replace(/,/g, ''), 10) || 0 : 0;
   }
 
+  function normalizeTagString(raw) {
+    return String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  }
+
+  function extractTagFromAnchor(anchor, rowNamespace) {
+    if (!anchor) return '';
+    const ns = normalizeTagString(rowNamespace || '').replace(/:+$/, '');
+    const text = normalizeTagString(anchor.textContent || '');
+    if (text) {
+      return ns && !text.includes(':') ? `${ns}:${text}` : text;
+    }
+    const href = anchor.getAttribute ? anchor.getAttribute('href') || '' : '';
+    const hrefMatch = href.match(/\/tag\/([^?#]+)/i);
+    if (hrefMatch) {
+      try {
+        return normalizeTagString(decodeURIComponent(hrefMatch[1]).replace(/\+/g, ' '));
+      } catch {
+        return normalizeTagString(hrefMatch[1].replace(/\+/g, ' '));
+      }
+    }
+    const id = anchor.getAttribute ? anchor.getAttribute('id') || '' : '';
+    if (id.startsWith('ta_')) {
+      return normalizeTagString(id.slice(3).replace(/_/g, ' '));
+    }
+    return '';
+  }
+
+  function extractNamespaceTagsFromGalleryDoc(doc) {
+    const tags = [];
+    const seen = new Set();
+    const pushTag = (raw) => {
+      if (tags.length >= 100) return;
+      const t = normalizeTagString(raw);
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        tags.push(t);
+      }
+    };
+
+    const rows = doc.querySelectorAll('#taglist tr');
+    if (rows && rows.length > 0) {
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const tc = row.querySelector ? row.querySelector('td.tc') : null;
+        const rowNs = tc ? normalizeTagString(tc.textContent || '').replace(/:+$/, '') : '';
+        const anchors = row.querySelectorAll
+          ? row.querySelectorAll('.gt a, .gtl a, .gtw a')
+          : [];
+        for (let j = 0; j < anchors.length; j++) {
+          pushTag(extractTagFromAnchor(anchors[j], rowNs));
+        }
+      }
+    }
+
+    if (tags.length === 0) {
+      const fallbackEls = doc.querySelectorAll('#taglist .gt a, #taglist .gtl a');
+      for (let i = 0; i < fallbackEls.length; i++) {
+        pushTag(extractTagFromAnchor(fallbackEls[i], ''));
+      }
+    }
+
+    return tags;
+  }
+
   function extractTagsFromContainer(container) {
     const tagEls = container.querySelectorAll('.gt, .gtl');
     const tags = [];
-    for (let i = 0; i < tagEls.length && tags.length < 12; i++) {
-      const t = (tagEls[i].textContent || '').trim();
-      if (t) tags.push(t);
+    const seen = new Set();
+    for (let i = 0; i < tagEls.length && tags.length < 100; i++) {
+      const el = tagEls[i];
+      const rawTitle = el.getAttribute ? el.getAttribute('title') || '' : '';
+      const t = normalizeTagString(rawTitle || el.textContent || '');
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        tags.push(t);
+      }
     }
     return tags;
   }

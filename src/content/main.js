@@ -204,6 +204,19 @@
     let savedProgress = await Storage.getGalleryProgress(parsed.gid);
     let favData = Favorites ? await Favorites.getData() : null;
 
+    // Silently backfill/upgrade namespace tags for already-favorited galleries (0 extra requests)
+    if (Favorites && favData && favData.items[parsed.gid] && galleryMeta.tags.length > 0) {
+      const existingTags = favData.items[parsed.gid].tags || [];
+      const needsUpgrade =
+        existingTags.length === 0 ||
+        (existingTags.some((t) => !t.includes(':')) && galleryMeta.tags.some((t) => t.includes(':'))) ||
+        existingTags.length < galleryMeta.tags.length;
+      if (needsUpgrade) {
+        const res = await Favorites.updateItemTags(parsed.gid, galleryMeta.tags);
+        if (res && res.data) favData = res.data;
+      }
+    }
+
     const openAtPage = async (pageNum) => {
       if (activeReader) return;
       const target = Math.max(1, Math.min(parsed.totalImages || pageNum, pageNum));

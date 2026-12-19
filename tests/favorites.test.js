@@ -133,3 +133,123 @@ test('exportJson and mergeImportedJson merge categories by name and union catego
   assert.equal(merged.data.items['1'].categoryIds.length, 2);
   assert.equal(merged.data.items['2'].pages, 22);
 });
+
+test('bulk move, bulk add, bulk remove, and updateItemTags work properly', () => {
+  let data = Favorites.makeDefaultData();
+  const c1 = Favorites.createCategoryInData(data, 'A');
+  data = c1.data;
+  const c2 = Favorites.createCategoryInData(data, 'B');
+  data = c2.data;
+
+  data = Favorites.setItemCategoriesInData(data, { gid: '1', title: 'One', tags: ['parody:one piece'] }, [c1.category.id]).data;
+  data = Favorites.setItemCategoriesInData(data, { gid: '2', title: 'Two', tags: [] }, [c1.category.id]).data;
+  data = Favorites.setItemCategoriesInData(data, { gid: '3', title: 'Three', tags: [] }, [c1.category.id, c2.category.id]).data;
+
+  // Bulk add gid 1 -> c2 (keeps c1)
+  const addRes = Favorites.bulkAddItemsToCategoryInData(data, ['1'], c2.category.id);
+  data = addRes.data;
+  assert.equal(addRes.updatedCount, 1);
+  assert.deepEqual(data.items['1'].categoryIds, [c1.category.id, c2.category.id]);
+
+  // Bulk move gid 2 from c1 -> c2 (removes c1, adds c2)
+  const moveRes = Favorites.bulkMoveItemsInData(data, ['2'], c2.category.id, c1.category.id);
+  data = moveRes.data;
+  assert.equal(moveRes.movedCount, 1);
+  assert.deepEqual(data.items['2'].categoryIds, [c2.category.id]);
+
+  // Bulk move from 'all' replaces categoryIds with [c1]
+  const moveAllRes = Favorites.bulkMoveItemsInData(data, ['3'], c1.category.id, 'all');
+  data = moveAllRes.data;
+  assert.deepEqual(data.items['3'].categoryIds, [c1.category.id]);
+
+  // Update tags without altering categories
+  const tagRes = Favorites.updateItemTagsInData(data, '2', [
+    'parody:one piece',
+    'character:nico robin',
+    'other:ai generated',
+  ]);
+  assert.equal(tagRes.updated, true);
+  data = tagRes.data;
+  assert.deepEqual(data.items['2'].tags, ['parody:one piece', 'character:nico robin', 'other:ai generated']);
+  assert.deepEqual(data.items['2'].categoryIds, [c2.category.id]);
+
+  // Bulk remove
+  const remRes = Favorites.bulkRemoveFavoritesInData(data, ['1', '3']);
+  assert.equal(remRes.removedCount, 2);
+  assert.equal(Object.keys(remRes.data.items).length, 1);
+  assert.ok(remRes.data.items['2']);
+});
+
+test('filterFavorites and collectTagFacets support namespace AND/OR/exclude filtering', () => {
+  const items = [
+    {
+      gid: '1',
+      title: 'Robin AI Set',
+      siteCategory: 'Image Set',
+      categoryIds: ['default'],
+      tags: ['parody:one piece', 'character:nico robin', 'other:ai generated'],
+    },
+    {
+      gid: '2',
+      title: 'Robin Hand-drawn',
+      siteCategory: 'Doujinshi',
+      categoryIds: ['default'],
+      tags: ['parody:one piece', 'character:nico robin'],
+    },
+    {
+      gid: '3',
+      title: 'Nami AI Set',
+      siteCategory: 'Image Set',
+      categoryIds: ['default'],
+      tags: ['parody:one piece', 'character:nami', 'other:ai generated'],
+    },
+  ];
+
+  // AND include
+  assert.deepEqual(
+    Favorites.filterFavorites(items, {
+      includeTags: ['parody:one piece', 'character:nico robin'],
+      tagMatchMode: 'and',
+    }).map((i) => i.gid),
+    ['1', '2']
+  );
+
+  // AND include + exclude other:ai generated
+  assert.deepEqual(
+    Favorites.filterFavorites(items, {
+      includeTags: ['parody:one piece', 'character:nico robin'],
+      excludeTags: ['other:ai generated'],
+      tagMatchMode: 'and',
+    }).map((i) => i.gid),
+    ['2']
+  );
+
+  // OR include
+  assert.deepEqual(
+    Favorites.filterFavorites(items, {
+      includeTags: ['character:nico robin', 'character:nami'],
+      tagMatchMode: 'or',
+    }).map((i) => i.gid),
+    ['1', '2', '3']
+  );
+
+  // Search box supports both full namespace tag and bare name
+  assert.deepEqual(
+    Favorites.filterFavorites(items, { search: 'parody:one piece' }).map((i) => i.gid),
+    ['1', '2', '3']
+  );
+  assert.deepEqual(
+    Favorites.filterFavorites(items, { search: 'nico robin' }).map((i) => i.gid),
+    ['1', '2']
+  );
+
+  // Facets grouped by namespace
+  const facets = Favorites.collectTagFacets(items);
+  assert.deepEqual(
+    facets.namespaces.map((n) => n.name),
+    ['parody', 'character', 'other']
+  );
+  const charNs = facets.namespaces.find((n) => n.name === 'character');
+  assert.equal(charNs.tags[0].tag, 'character:nico robin');
+  assert.equal(charNs.tags[0].count, 2);
+});
