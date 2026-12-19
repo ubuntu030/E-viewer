@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "EH Continuous Comic Reader",
+  "version": "1.0.0",
+  "description": "無分頁連續載入漫畫閱讀器（支援 ExHentai / E-Hentai，左縮圖目錄動態載入、防限流、直向與橫向 LTR/RTL 閱讀）。",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_title": "EH Continuous Comic Reader",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://exhentai.org/g/*",
+        "https://exhentai.org/s/*",
+        "https://e-hentai.org/g/*",
+        "https://e-hentai.org/s/*"
+      ],
+      "js": [
+        "src/shared/storage.js",
+        "src/content/parser.js",
+        "src/content/gallery-store.js",
+        "src/content/image-loader.js",
+        "src/content/reader-styles.js",
+        "src/content/reader-ui.js",
+        "src/content/main.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

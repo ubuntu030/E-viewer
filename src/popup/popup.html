@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>EH Continuous Reader</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <header class="popup-header">
+      <img src="../../icons/icon48.png" alt="Icon" class="popup-logo">
+      <div class="popup-title-group">
+        <h1>EH Continuous Reader</h1>
+        <div id="site-status" class="status-badge">偵測中…</div>
+      </div>
+    </header>
+
+    <section class="card toggle-card">
+      <div class="toggle-label">
+        <span class="label-main">啟用連續閱讀器</span>
+        <span class="label-sub">於 /g/* 與 /s/* 自動生效</span>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="toggle-enabled">
+        <span class="slider"></span>
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="section-title">預設閱讀偏好</div>
+
+      <div class="field-row">
+        <span class="field-label">閱讀模式</span>
+        <div class="segmented" id="mode-group">
+          <button type="button" data-value="vertical">直向 (寬度符合)</button>
+          <button type="button" data-value="horizontal">橫向 (高度符合)</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <span class="field-label">橫向閱讀方向</span>
+        <div class="segmented" id="dir-group">
+          <button type="button" data-value="ltr">左至右 (LTR)</button>
+          <button type="button" data-value="rtl">右至左 (RTL)</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field-label-line">
+          <span class="field-label">預設縮放比例</span>
+          <span id="zoom-display" class="zoom-num">100%</span>
+        </div>
+        <input type="range" id="zoom-slider" min="50" max="200" step="5" value="100">
+      </div>
+
+      <div class="field-row">
+        <div class="field-label-line">
+          <span class="field-label">圖片間距</span>
+          <span id="gap-display" class="zoom-num">0px</span>
+        </div>
+        <input type="range" id="gap-slider" min="0" max="48" step="2" value="0">
+      </div>
+    </section>
+
+    <section class="card history-card">
+      <div class="history-info">
+        <span class="label-main">閱讀進度紀錄</span>
+        <span id="history-count" class="label-sub">已記錄 0 本相簿</span>
+      </div>
+      <button type="button" id="btn-clear-history" class="btn-danger">清除紀錄</button>
+    </section>
+
+    <div id="popup-toast" class="toast"></div>
+  </div>
+
+  <script src="../shared/storage.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
