@@ -20,6 +20,9 @@
     homeEnhanced: true,
     homeInfiniteScroll: true,
     homeCardSize: 'medium', // 'medium' | 'large'
+    favoritesHoverTags: true,
+    favoritesFullscreen: true,
+    favoritesCardSize: 'medium', // 'small' | 'medium' | 'large'
   });
 
   function hasChromeStorage() {
@@ -70,6 +73,18 @@
           ? src.homeInfiniteScroll
           : DEFAULT_SETTINGS.homeInfiniteScroll,
       homeCardSize: src.homeCardSize === 'large' ? 'large' : 'medium',
+      favoritesHoverTags:
+        typeof src.favoritesHoverTags === 'boolean'
+          ? src.favoritesHoverTags
+          : DEFAULT_SETTINGS.favoritesHoverTags,
+      favoritesFullscreen:
+        typeof src.favoritesFullscreen === 'boolean'
+          ? src.favoritesFullscreen
+          : DEFAULT_SETTINGS.favoritesFullscreen,
+      favoritesCardSize:
+        src.favoritesCardSize === 'small' || src.favoritesCardSize === 'large'
+          ? src.favoritesCardSize
+          : 'medium',
     };
   }
 

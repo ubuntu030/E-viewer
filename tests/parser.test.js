@@ -425,3 +425,26 @@ test('parseGalleryDocument extracts full namespace tags from real #taglist tr ma
     'other:ai generated',
   ]);
 });
+
+test('Storage defaults favoritesHoverTags to true and preserves false', () => {
+  const Storage = require('../src/shared/storage');
+  assert.equal(Storage.DEFAULT_SETTINGS.favoritesHoverTags, true);
+  assert.equal(Storage.normalizeSettings({}).favoritesHoverTags, true);
+  assert.equal(Storage.normalizeSettings({ favoritesHoverTags: false }).favoritesHoverTags, false);
+  assert.equal(Storage.normalizeSettings({ favoritesHoverTags: true }).favoritesHoverTags, true);
+});
+
+test('Storage defaults favoritesFullscreen to true and normalizes favoritesCardSize', () => {
+  const Storage = require('../src/shared/storage');
+  assert.equal(Storage.DEFAULT_SETTINGS.favoritesFullscreen, true);
+  assert.equal(Storage.DEFAULT_SETTINGS.favoritesCardSize, 'medium');
+
+  const defaults = Storage.normalizeSettings({});
+  assert.equal(defaults.favoritesFullscreen, true);
+  assert.equal(defaults.favoritesCardSize, 'medium');
+
+  assert.equal(Storage.normalizeSettings({ favoritesFullscreen: false }).favoritesFullscreen, false);
+  assert.equal(Storage.normalizeSettings({ favoritesCardSize: 'small' }).favoritesCardSize, 'small');
+  assert.equal(Storage.normalizeSettings({ favoritesCardSize: 'large' }).favoritesCardSize, 'large');
+  assert.equal(Storage.normalizeSettings({ favoritesCardSize: 'huge' }).favoritesCardSize, 'medium');
+});

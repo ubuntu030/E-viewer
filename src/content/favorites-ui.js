@@ -152,6 +152,11 @@
   white-space: nowrap;
 }
 .fav-btn:hover { background: #414656; border-color: #656f87; }
+.fav-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
 .fav-btn.active {
   background: #2f436e;
   border-color: #7aa2f7;
@@ -197,6 +202,9 @@
   backdrop-filter: blur(4px);
   padding: 18px;
 }
+.fav-modal-overlay.fullscreen {
+  padding: 0;
+}
 .fav-modal {
   display: flex;
   width: min(1320px, 96vw);
@@ -206,6 +214,33 @@
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+.fav-modal-overlay.fullscreen .fav-modal {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  border: none;
+}
+.fav-size-group {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+.fav-size-group .fav-btn {
+  padding: 0 8px;
+  border-radius: 0;
+  border-left: none;
+}
+.fav-size-group .fav-btn:first-child {
+  border-top-left-radius: 5px;
+  border-bottom-left-radius: 5px;
+  border-left: 1px solid #4a5163;
+}
+.fav-size-group .fav-btn:last-child {
+  border-top-right-radius: 5px;
+  border-bottom-right-radius: 5px;
 }
 .fav-sidebar {
   width: 248px;
@@ -557,6 +592,33 @@
   grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
   gap: 14px;
 }
+.fav-grid.size-small {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.fav-grid.size-medium {
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 14px;
+}
+.fav-grid.size-large {
+  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+  gap: 16px;
+}
+.fav-grid.size-small .fav-card-body {
+  padding: 6px 7px;
+  gap: 4px;
+}
+.fav-grid.size-small .fav-card-title {
+  font-size: 11px;
+}
+.fav-grid.size-small .fav-card-actions {
+  gap: 4px;
+}
+.fav-grid.size-small .fav-card-actions .fav-btn {
+  height: 22px;
+  font-size: 10px;
+  padding: 0 4px;
+}
 .fav-card {
   position: relative;
   display: flex;
@@ -630,8 +692,12 @@
 }
 .fav-card:hover .fav-select-box,
 .fav-grid.has-selection .fav-select-box,
+.fav-grid.selection-mode .fav-select-box,
 .fav-card.selected .fav-select-box {
   opacity: 1;
+}
+.fav-grid.selection-mode .fav-card {
+  cursor: pointer;
 }
 .fav-card.selected .fav-select-box {
   background: #7aa2f7;
@@ -728,6 +794,20 @@
   font-size: 11px;
   padding: 0 6px;
 }
+.fav-card-actions .fav-btn.open-tab {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 0 7px;
+  text-decoration: none;
+  color: #b7d0ff;
+  border-color: #4b5c82;
+  background: #26314a;
+}
+.fav-card-actions .fav-btn.open-tab:hover {
+  background: #334366;
+  border-color: #7aa2f7;
+  color: #ffffff;
+}
 .fav-empty {
   padding: 64px 20px;
   text-align: center;
@@ -748,6 +828,69 @@
   font-size: 12px;
   pointer-events: none;
 }
+
+/* Interactive Hover Tag Popup */
+.fav-hover-pop {
+  position: fixed;
+  z-index: 2147483646;
+  width: 310px;
+  max-width: calc(100vw - 24px);
+  max-height: 340px;
+  display: flex;
+  flex-direction: column;
+  background: #20232c;
+  border: 1px solid #535d76;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  color: #e8eaed;
+}
+.fav-hp-head {
+  padding: 9px 12px 7px;
+  border-bottom: 1px solid #353b4a;
+  background: #1a1d24;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fav-hp-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f1f3f8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fav-hp-sub {
+  font-size: 10px;
+  color: #8f98ac;
+}
+.fav-hp-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fav-hp-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fav-hp-ns {
+  font-size: 10px;
+  font-weight: 700;
+  color: #9ec0ff;
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+.fav-hp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
 @media (max-width: 780px) {
   .fav-modal { flex-direction: column; width: 96vw; height: 94vh; }
   .fav-sidebar { width: 100%; max-height: 200px; border-right: none; border-bottom: 1px solid #3a3f4d; }
@@ -757,6 +900,7 @@
   class FavoritesUI {
     constructor(favoritesStore) {
       this.store = favoritesStore || ns.Favorites;
+      this.storage = ns.Storage;
       this.popoverHost = null;
       this.libraryHost = null;
       this.libraryState = {
@@ -764,12 +908,18 @@
         search: '',
         sort: 'newest',
         helpOpen: false,
+        hoverTagsEnabled: true,
+        fullscreen: true,
+        cardSize: 'medium',
+        selectionMode: false,
         tagPanelOpen: false,
         selectedNamespace: 'all',
         includeTags: [],
         excludeTags: [],
         tagMatchMode: 'and',
       };
+      this.hoverShowTimer = 0;
+      this.hoverHideTimer = 0;
       this.selectedGids = new Set();
       this.lastClickedGid = null;
       this.backfillRunning = false;
@@ -919,6 +1069,10 @@
 
     closeLibrary() {
       this.backfillAbort = true;
+      clearTimeout(this.hoverShowTimer);
+      clearTimeout(this.hoverHideTimer);
+      this.hoverShowTimer = 0;
+      this.hoverHideTimer = 0;
       this.closePopover();
       if (this.libraryUnsub) {
         this.libraryUnsub();
@@ -938,11 +1092,25 @@
       if (this.libraryHost) return;
       const opts = options || {};
       if (opts.categoryId) this.libraryState.selectedCategoryId = opts.categoryId;
+      this.libraryState.selectionMode = false;
+      this.selectedGids.clear();
+      this.lastClickedGid = null;
       this.backfillAbort = false;
 
       let data = await this.store.getData();
+      if (this.storage && typeof this.storage.getSettings === 'function') {
+        const s = await this.storage.getSettings();
+        this.libraryState.hoverTagsEnabled = s.favoritesHoverTags !== false;
+        this.libraryState.fullscreen = s.favoritesFullscreen !== false;
+        this.libraryState.cardSize =
+          s.favoritesCardSize === 'small' || s.favoritesCardSize === 'large'
+            ? s.favoritesCardSize
+            : 'medium';
+      }
       let visibleItems = [];
       let draggingGids = [];
+      let activeHoverItem = null;
+      let activeHoverCard = null;
 
       const host = document.createElement('div');
       host.id = LIBRARY_HOST_ID;
@@ -1047,6 +1215,42 @@
         renderTagPanel();
       });
 
+      const btnSelectMode = el('button', 'fav-btn', '☑ 選擇模式');
+      btnSelectMode.title = '開啟後點擊卡片直接選取（不進入漫畫），方便批次篩選與拖曳移動';
+      const updateSelectModeButton = () => {
+        const active = Boolean(this.libraryState.selectionMode);
+        btnSelectMode.classList.toggle('active', active);
+        btnSelectMode.textContent = active ? '☑ 選擇模式：開' : '☑ 選擇模式';
+      };
+      btnSelectMode.addEventListener('click', () => {
+        const next = !this.libraryState.selectionMode;
+        this.libraryState.selectionMode = next;
+        if (!next) {
+          this.selectedGids.clear();
+          this.lastClickedGid = null;
+        }
+        renderAll();
+        showToast(next ? '已開啟選擇模式（點擊卡片直接選取）' : '已退出選擇模式');
+      });
+
+      const btnHoverTags = el('button', 'fav-btn', '👁 懸停標籤：開');
+      btnHoverTags.title = '切換滑鼠懸停在收藏卡片時是否彈出全部標籤';
+      const updateHoverTagsButton = () => {
+        const enabled = this.libraryState.hoverTagsEnabled !== false;
+        btnHoverTags.classList.toggle('active', enabled);
+        btnHoverTags.textContent = enabled ? '👁 懸停標籤：開' : '👁 懸停標籤：關';
+      };
+      btnHoverTags.addEventListener('click', async () => {
+        const next = !(this.libraryState.hoverTagsEnabled !== false);
+        this.libraryState.hoverTagsEnabled = next;
+        updateHoverTagsButton();
+        if (!next) hideHoverPop(true);
+        if (this.storage && typeof this.storage.saveSettings === 'function') {
+          await this.storage.saveSettings({ favoritesHoverTags: next });
+        }
+        showToast(next ? '已開啟懸停顯示全部標籤' : '已關閉懸停顯示全部標籤');
+      });
+
       const btnHelp = el('button', 'fav-btn', '❓ 操作說明');
       btnHelp.title = '展開／收合收藏庫操作方式提示';
       btnHelp.addEventListener('click', () => {
@@ -1087,10 +1291,74 @@
       countLabel.style.fontSize = '12px';
       countLabel.style.color = '#9aa2b4';
 
+      const sizeGroup = el('div', 'fav-size-group');
+      const sizeBtns = new Map();
+      const setCardSize = async (size) => {
+        const next = size === 'small' || size === 'large' ? size : 'medium';
+        this.libraryState.cardSize = next;
+        updateLayoutControls();
+        if (this.storage && typeof this.storage.saveSettings === 'function') {
+          await this.storage.saveSettings({ favoritesCardSize: next });
+        }
+      };
+      for (const [val, label, title] of [
+        ['small', '小', '緊湊封面尺寸 (約 140px)'],
+        ['medium', '中', '標準封面尺寸 (約 195px)'],
+        ['large', '大', '大型封面尺寸 (約 275px)'],
+      ]) {
+        const b = el('button', 'fav-btn', label);
+        b.type = 'button';
+        b.title = title;
+        b.addEventListener('click', () => setCardSize(val));
+        sizeBtns.set(val, b);
+        sizeGroup.appendChild(b);
+      }
+
+      const btnFullscreen = el('button', 'fav-btn', '⛶ 滿版');
+      btnFullscreen.title = '切換滿版／視窗模式';
+      btnFullscreen.addEventListener('click', async () => {
+        const next = !this.libraryState.fullscreen;
+        this.libraryState.fullscreen = next;
+        updateLayoutControls();
+        if (this.storage && typeof this.storage.saveSettings === 'function') {
+          await this.storage.saveSettings({ favoritesFullscreen: next });
+        }
+        showToast(next ? '已切換為滿版面' : '已切換為視窗模式');
+      });
+
+      const updateLayoutControls = () => {
+        const fs = this.libraryState.fullscreen !== false;
+        overlay.classList.toggle('fullscreen', fs);
+        btnFullscreen.classList.toggle('active', fs);
+        btnFullscreen.textContent = fs ? '⛶ 滿版' : '🗗 視窗';
+
+        const curSize =
+          this.libraryState.cardSize === 'small' || this.libraryState.cardSize === 'large'
+            ? this.libraryState.cardSize
+            : 'medium';
+        grid.classList.remove('size-small', 'size-medium', 'size-large');
+        grid.classList.add(`size-${curSize}`);
+        for (const [val, btn] of sizeBtns.entries()) {
+          btn.classList.toggle('active', val === curSize);
+        }
+      };
+
       const closeBtn = el('button', 'fav-btn danger', '✕ 關閉');
       closeBtn.addEventListener('click', () => this.closeLibrary());
 
-      toolbar.append(searchInput, btnTagToggle, btnHelp, btnBackfill, sortSelect, countLabel, closeBtn);
+      toolbar.append(
+        searchInput,
+        btnSelectMode,
+        btnTagToggle,
+        btnHoverTags,
+        sizeGroup,
+        btnFullscreen,
+        btnHelp,
+        btnBackfill,
+        sortSelect,
+        countLabel,
+        closeBtn
+      );
       main.appendChild(toolbar);
 
       // Collapsible Help / Tips Panel
@@ -1110,15 +1378,19 @@
       const helpGrid = el('div', 'fav-help-grid');
       const tipDefs = [
         {
-          title: '多選操作',
+          title: '多選與選擇模式',
           parts: [
-            '懸停卡片左上角勾選框，或使用 ',
+            '開啟 ',
+            { kbd: '☑ 選擇模式' },
+            ' 後，點擊卡片封面或標題即直接選取（不會跳轉），卡片下方會出現 ',
+            { kbd: '↗' },
+            ' 小按鈕可開新分頁瀏覽。一般模式下仍可懸停左上角勾選框或使用 ',
             { kbd: 'Ctrl/Cmd+點擊' },
-            ' 切換選取、',
-            { kbd: 'Shift+點擊' },
-            ' 連續選取、',
+            '、',
+            { kbd: 'Shift+連選' },
+            '。按 ',
             { kbd: 'Esc' },
-            ' 取消選取。選取後頂部會出現批次操作列。',
+            ' 依序清空已選 → 退出選擇模式 → 關閉。',
           ],
         },
         {
@@ -1198,6 +1470,112 @@
       modal.append(sidebar, main);
       overlay.appendChild(modal);
       shadow.appendChild(overlay);
+
+      // Reusable interactive hover tag popup
+      const hoverPop = el('div', 'fav-hover-pop');
+      hoverPop.style.display = 'none';
+      shadow.appendChild(hoverPop);
+
+      const HOVER_SHOW_DELAY_MS = 250;
+      const HOVER_HIDE_DELAY_MS = 140;
+
+      const hideHoverPop = (immediate) => {
+        clearTimeout(this.hoverShowTimer);
+        this.hoverShowTimer = 0;
+        const doHide = () => {
+          hoverPop.style.display = 'none';
+          activeHoverItem = null;
+          activeHoverCard = null;
+        };
+        if (immediate) {
+          clearTimeout(this.hoverHideTimer);
+          this.hoverHideTimer = 0;
+          doHide();
+        } else {
+          clearTimeout(this.hoverHideTimer);
+          this.hoverHideTimer = setTimeout(doHide, HOVER_HIDE_DELAY_MS);
+        }
+      };
+
+      const renderHoverPopContent = (item) => {
+        hoverPop.textContent = '';
+        const head = el('div', 'fav-hp-head');
+        head.appendChild(el('div', 'fav-hp-title', item.title || `Gallery ${item.gid}`));
+        const tagCount = Array.isArray(item.tags) ? item.tags.length : 0;
+        head.appendChild(
+          el('div', 'fav-hp-sub', tagCount > 0 ? `共 ${tagCount} 個標籤（左鍵包含／右鍵或 Alt+左鍵排除）` : '尚未儲存標籤')
+        );
+
+        const body = el('div', 'fav-hp-body');
+        if (tagCount === 0) {
+          body.appendChild(el('div', 'fav-tag-hint', '尚未有標籤，可點進相簿頁自動補齊或點「補齊缺少標籤」。'));
+        } else {
+          const facets = this.store.collectTagFacets([item]);
+          for (const bucket of facets.namespaces) {
+            const row = el('div', 'fav-hp-row');
+            row.appendChild(el('div', 'fav-hp-ns', `${bucket.name}:`));
+            const tagWrap = el('div', 'fav-hp-tags');
+            for (const entry of bucket.tags) {
+              const chip = el('button', 'fav-tag-chip');
+              chip.type = 'button';
+              if (this.libraryState.includeTags.includes(entry.tag)) chip.classList.add('include');
+              if (this.libraryState.excludeTags.includes(entry.tag)) chip.classList.add('exclude');
+              chip.textContent = entry.label;
+              chip.title = entry.tag;
+              chip.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.altKey) toggleExcludeTag(entry.tag);
+                else toggleIncludeTag(entry.tag);
+                renderHoverPopContent(item);
+              });
+              chip.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleExcludeTag(entry.tag);
+                renderHoverPopContent(item);
+              });
+              tagWrap.appendChild(chip);
+            }
+            row.appendChild(tagWrap);
+            body.appendChild(row);
+          }
+        }
+        hoverPop.append(head, body);
+      };
+
+      const showHoverPop = (card, item) => {
+        if (!this.libraryHost || !this.libraryState.hoverTagsEnabled || draggingGids.length > 0) return;
+        activeHoverItem = item;
+        activeHoverCard = card;
+        renderHoverPopContent(item);
+        hoverPop.style.display = 'flex';
+
+        const rect = card.getBoundingClientRect();
+        const popW = 310;
+        const measuredH = Math.min(340, hoverPop.getBoundingClientRect().height || 220);
+        let left = rect.right + 8;
+        if (left + popW > window.innerWidth - 12) {
+          left = rect.left - popW - 8;
+        }
+        if (left < 12) {
+          left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left));
+        }
+        const top = Math.max(12, Math.min(window.innerHeight - measuredH - 12, rect.top));
+        hoverPop.style.left = `${Math.round(left)}px`;
+        hoverPop.style.top = `${Math.round(top)}px`;
+      };
+
+      hoverPop.addEventListener('mouseenter', () => {
+        clearTimeout(this.hoverHideTimer);
+        this.hoverHideTimer = 0;
+      });
+      hoverPop.addEventListener('mouseleave', () => {
+        hideHoverPop(false);
+      });
+      gridScroll.addEventListener('scroll', () => {
+        hideHoverPop(true);
+      }, { passive: true });
 
       let toastEl = null;
       let toastTimer = 0;
@@ -1463,14 +1841,17 @@
           if (!data.items[gid]) this.selectedGids.delete(gid);
         }
         const count = this.selectedGids.size;
-        if (count === 0) {
+        const inSelMode = Boolean(this.libraryState.selectionMode);
+        if (!inSelMode && count === 0) {
           bulkBar.style.display = 'none';
           return;
         }
         bulkBar.style.display = 'flex';
         bulkBar.textContent = '';
 
-        bulkBar.appendChild(el('span', 'fav-bulk-count', `已選 ${count} 本`));
+        bulkBar.appendChild(
+          el('span', 'fav-bulk-count', inSelMode ? `選擇模式：已選 ${count} 本` : `已選 ${count} 本`)
+        );
 
         const btnSelectAll = el('button', 'fav-btn', '全選目前列表');
         btnSelectAll.addEventListener('click', () => {
@@ -1501,18 +1882,21 @@
         }
 
         const btnMove = el('button', 'fav-btn primary', '移動至');
+        btnMove.disabled = count === 0;
         btnMove.addEventListener('click', async () => {
           const gids = Array.from(this.selectedGids);
           await performDrop(targetSelect.value, gids, false);
         });
 
         const btnAdd = el('button', 'fav-btn', '加入至');
+        btnAdd.disabled = count === 0;
         btnAdd.addEventListener('click', async () => {
           const gids = Array.from(this.selectedGids);
           await performDrop(targetSelect.value, gids, true);
         });
 
         const btnDel = el('button', 'fav-btn danger', '批次移除');
+        btnDel.disabled = count === 0;
         btnDel.addEventListener('click', async () => {
           const gids = Array.from(this.selectedGids);
           if (!window.confirm(`確定要從收藏庫移除這 ${gids.length} 本漫畫嗎？`)) return;
@@ -1521,7 +1905,8 @@
           showToast(`已移除 ${gids.length} 本收藏`);
         });
 
-        const btnCancel = el('button', 'fav-btn', '取消選取');
+        const btnCancel = el('button', 'fav-btn', inSelMode ? '清空已選' : '取消選取');
+        btnCancel.disabled = count === 0;
         btnCancel.addEventListener('click', clearSelection);
 
         bulkBar.append(
@@ -1535,6 +1920,18 @@
           btnDel,
           btnCancel
         );
+
+        if (inSelMode) {
+          const btnExitSel = el('button', 'fav-btn', '退出選擇模式');
+          btnExitSel.addEventListener('click', () => {
+            this.libraryState.selectionMode = false;
+            this.selectedGids.clear();
+            this.lastClickedGid = null;
+            renderAll();
+            showToast('已退出選擇模式');
+          });
+          bulkBar.appendChild(btnExitSel);
+        }
       };
 
       const renderActiveTagsBar = () => {
@@ -1658,6 +2055,7 @@
       const renderGrid = () => {
         grid.textContent = '';
         grid.classList.toggle('has-selection', this.selectedGids.size > 0);
+        grid.classList.toggle('selection-mode', Boolean(this.libraryState.selectionMode));
         const catMap = new Map(data.categories.map((c) => [c.id, c.name]));
 
         const items = this.store.filterFavorites(data.items, {
@@ -1699,7 +2097,21 @@
           card.draggable = true;
           if (this.selectedGids.has(item.gid)) card.classList.add('selected');
 
+          card.addEventListener('mouseenter', () => {
+            if (!this.libraryState.hoverTagsEnabled || draggingGids.length > 0) return;
+            clearTimeout(this.hoverHideTimer);
+            this.hoverHideTimer = 0;
+            clearTimeout(this.hoverShowTimer);
+            this.hoverShowTimer = setTimeout(() => {
+              showHoverPop(card, item);
+            }, HOVER_SHOW_DELAY_MS);
+          });
+          card.addEventListener('mouseleave', () => {
+            hideHoverPop(false);
+          });
+
           card.addEventListener('dragstart', (e) => {
+            hideHoverPop(true);
             if (this.selectedGids.has(item.gid)) {
               draggingGids = Array.from(this.selectedGids);
             } else {
@@ -1724,8 +2136,16 @@
             }
           });
 
-          // Ctrl/Cmd+click or Shift+click anywhere on card toggles selection without navigating
+          // In selection mode, clicking anywhere on the card (except action buttons / new-tab link) selects it
           card.addEventListener('click', (e) => {
+            if (this.libraryState.selectionMode) {
+              const interactive = e.target && e.target.closest ? e.target.closest('button, a.open-tab') : null;
+              if (interactive) return;
+              e.preventDefault();
+              e.stopPropagation();
+              toggleSelectGid(item.gid, e.shiftKey);
+              return;
+            }
             if (e.ctrlKey || e.metaKey || e.shiftKey) {
               e.preventDefault();
               e.stopPropagation();
@@ -1819,6 +2239,18 @@
             showToast('已從收藏移除');
           });
           actions.append(btnCat, btnDel);
+          if (this.libraryState.selectionMode) {
+            const openTabLink = el('a', 'fav-btn open-tab', '↗');
+            openTabLink.href = item.url || '#';
+            openTabLink.target = '_blank';
+            openTabLink.rel = 'noopener noreferrer';
+            openTabLink.title = '開新分頁開啟此漫畫';
+            openTabLink.draggable = false;
+            openTabLink.addEventListener('click', (e) => {
+              e.stopPropagation();
+            });
+            actions.appendChild(openTabLink);
+          }
 
           body.appendChild(actions);
           card.append(coverLink, body);
@@ -1828,12 +2260,24 @@
 
       const renderAll = () => {
         updateBackfillButton();
+        updateSelectModeButton();
+        updateHoverTagsButton();
+        updateLayoutControls();
         renderHelpPanel();
         renderCategories();
         renderBulkBar();
         renderActiveTagsBar();
         renderTagPanel();
         renderGrid();
+        if (activeHoverItem && activeHoverCard && hoverPop.style.display === 'flex') {
+          const latest = data.items[activeHoverItem.gid];
+          if (latest) {
+            activeHoverItem = latest;
+            renderHoverPopContent(latest);
+          } else {
+            hideHoverPop(true);
+          }
+        }
       };
 
       renderAll();
@@ -1853,6 +2297,12 @@
           e.stopPropagation();
           if (this.selectedGids.size > 0) {
             clearSelection();
+            return;
+          }
+          if (this.libraryState.selectionMode) {
+            this.libraryState.selectionMode = false;
+            renderAll();
+            showToast('已退出選擇模式');
             return;
           }
           this.closeLibrary();
