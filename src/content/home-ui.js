@@ -102,6 +102,32 @@
 }
 .eh-home-bar.light .eh-hb-status { color: #665f52; }
 
+.eh-hb-slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #cfd4de;
+  padding: 0 4px;
+}
+.eh-home-bar.light .eh-hb-slider-wrap { color: #433f38; }
+.eh-hb-slider {
+  width: 64px;
+  height: 4px;
+  accent-color: #7aa2f7;
+  cursor: pointer;
+}
+.eh-hb-slider-val {
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  color: #e8eaed;
+}
+.eh-hb-slider-val:hover { color: #7aa2f7; }
+.eh-home-bar.light .eh-hb-slider-val { color: #3a3630; }
+.eh-home-bar.light .eh-hb-slider-val:hover { color: #5c0d11; }
+
 /* Enhanced Grid */
 .eh-home-grid {
   display: grid;
@@ -349,6 +375,7 @@
       this.els = {};
       this.observer = null;
       this.unsubFav = null;
+      this._onKeyDownBound = null;
     }
 
     init() {
@@ -378,6 +405,9 @@
         this.favoritesData = d;
         this._syncAllFavoriteStates();
       });
+
+      this._onKeyDownBound = (e) => this._handleKeyDown(e);
+      window.addEventListener('keydown', this._onKeyDownBound, true);
 
       return true;
     }
@@ -450,7 +480,64 @@
       const btnInf = el('button', 'eh-hb-btn', '無限捲動：開');
       btnInf.addEventListener('click', () => this._toggleInfinite());
 
-      leftGroup.append(btnEnhanced, btnSizeM, btnSizeL, btnInf);
+      const clampLocal = (v, min, max, fallback) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+      };
+
+      const scrollWrap = el('div', 'eh-hb-slider-wrap');
+      const scrollLabel = el('span', '', '上下');
+      const scrollSlider = document.createElement('input');
+      scrollSlider.type = 'range';
+      scrollSlider.className = 'eh-hb-slider';
+      scrollSlider.min = '10';
+      scrollSlider.max = '150';
+      scrollSlider.step = '5';
+      scrollSlider.title = '首頁 ↑/↓ (W/S) 捲動距離 (10–150%)';
+      const scrollVal = el('span', 'eh-hb-slider-val', '40%');
+      scrollVal.title = '點擊重設為 40%';
+      scrollSlider.addEventListener('input', () => {
+        const v = clampLocal(scrollSlider.value, 10, 150, 40);
+        this.settings.homeScrollStep = v;
+        scrollVal.textContent = `${v}%`;
+      });
+      scrollSlider.addEventListener('change', () => {
+        const v = clampLocal(scrollSlider.value, 10, 150, 40);
+        this._persistSettings({ homeScrollStep: v });
+      });
+      scrollVal.addEventListener('click', () => {
+        this._persistSettings({ homeScrollStep: 40 });
+        this._applyLayoutState();
+      });
+      scrollWrap.append(scrollLabel, scrollSlider, scrollVal);
+
+      const fastWrap = el('div', 'eh-hb-slider-wrap');
+      const fastLabel = el('span', '', '左右');
+      const fastSlider = document.createElement('input');
+      fastSlider.type = 'range';
+      fastSlider.className = 'eh-hb-slider';
+      fastSlider.min = '30';
+      fastSlider.max = '300';
+      fastSlider.step = '5';
+      fastSlider.title = '首頁 →/← (D/A) 快速長距離捲動 (30–300%)';
+      const fastVal = el('span', 'eh-hb-slider-val', '100%');
+      fastVal.title = '點擊重設為 100%';
+      fastSlider.addEventListener('input', () => {
+        const v = clampLocal(fastSlider.value, 30, 300, 100);
+        this.settings.homeFastScrollStep = v;
+        fastVal.textContent = `${v}%`;
+      });
+      fastSlider.addEventListener('change', () => {
+        const v = clampLocal(fastSlider.value, 30, 300, 100);
+        this._persistSettings({ homeFastScrollStep: v });
+      });
+      fastVal.addEventListener('click', () => {
+        this._persistSettings({ homeFastScrollStep: 100 });
+        this._applyLayoutState();
+      });
+      fastWrap.append(fastLabel, fastSlider, fastVal);
+
+      leftGroup.append(btnEnhanced, btnSizeM, btnSizeL, btnInf, scrollWrap, fastWrap);
 
       const status = el('span', 'eh-hb-status', '');
       const btnLib = el('button', 'eh-hb-btn fav-lib', '★ 收藏庫 (0)');
@@ -491,6 +578,10 @@
         btnSizeM,
         btnSizeL,
         btnInf,
+        scrollSlider,
+        scrollVal,
+        fastSlider,
+        fastVal,
         status,
         btnLib,
         grid,
@@ -552,6 +643,16 @@
       this.els.btnInf.style.display = enhanced ? '' : 'none';
       this.els.btnInf.classList.toggle('active', inf);
       this.els.btnInf.textContent = inf ? '無限捲動：開' : '無限捲動：關';
+
+      const sRaw = Number(this.settings.homeScrollStep);
+      const sStep = Number.isFinite(sRaw) ? Math.min(150, Math.max(10, Math.round(sRaw))) : 40;
+      this.els.scrollSlider.value = String(sStep);
+      this.els.scrollVal.textContent = `${sStep}%`;
+
+      const fRaw = Number(this.settings.homeFastScrollStep);
+      const fStep = Number.isFinite(fRaw) ? Math.min(300, Math.max(30, Math.round(fRaw))) : 100;
+      this.els.fastSlider.value = String(fStep);
+      this.els.fastVal.textContent = `${fStep}%`;
 
       this._updateFooter();
     }
@@ -799,9 +900,54 @@
       }
     }
 
+    _handleKeyDown(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (this.favoritesUI && this.favoritesUI.isOpen()) return;
+      const path = e.composedPath ? e.composedPath() : [e.target];
+      const realTarget = path[0];
+      if (
+        realTarget &&
+        (realTarget.tagName === 'INPUT' ||
+          realTarget.tagName === 'TEXTAREA' ||
+          realTarget.tagName === 'SELECT' ||
+          realTarget.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key;
+      const lower = key.toLowerCase();
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      const shortPctRaw = Number(this.settings.homeScrollStep);
+      const shortPct = Number.isFinite(shortPctRaw) ? Math.min(150, Math.max(10, shortPctRaw)) : 40;
+      const fastPctRaw = Number(this.settings.homeFastScrollStep);
+      const fastPct = Number.isFinite(fastPctRaw) ? Math.min(300, Math.max(30, fastPctRaw)) : 100;
+
+      const shortStep = Math.max(40, Math.round(vh * (shortPct / 100)));
+      const fastStep = Math.max(80, Math.round(vh * (fastPct / 100)));
+
+      if (key === 'ArrowDown' || lower === 's') {
+        e.preventDefault();
+        window.scrollBy({ top: shortStep, behavior: 'smooth' });
+      } else if (key === 'ArrowUp' || lower === 'w') {
+        e.preventDefault();
+        window.scrollBy({ top: -shortStep, behavior: 'smooth' });
+      } else if (key === 'ArrowRight' || lower === 'd') {
+        e.preventDefault();
+        window.scrollBy({ top: fastStep, behavior: 'smooth' });
+      } else if (key === 'ArrowLeft' || lower === 'a') {
+        e.preventDefault();
+        window.scrollBy({ top: -fastStep, behavior: 'smooth' });
+      }
+    }
+
     destroy() {
       if (this.observer) this.observer.disconnect();
       if (this.unsubFav) this.unsubFav();
+      if (this._onKeyDownBound) {
+        window.removeEventListener('keydown', this._onKeyDownBound, true);
+        this._onKeyDownBound = null;
+      }
       document.body.classList.remove('eh-home-enhanced-active');
       if (this.host && this.host.parentNode) this.host.parentNode.removeChild(this.host);
     }

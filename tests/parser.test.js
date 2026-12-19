@@ -448,3 +448,34 @@ test('Storage defaults favoritesFullscreen to true and normalizes favoritesCardS
   assert.equal(Storage.normalizeSettings({ favoritesCardSize: 'large' }).favoritesCardSize, 'large');
   assert.equal(Storage.normalizeSettings({ favoritesCardSize: 'huge' }).favoritesCardSize, 'medium');
 });
+
+test('Storage defaults homepage scroll steps (40% / 100%) and clamps bounds independently', () => {
+  const Storage = require('../src/shared/storage');
+  assert.equal(Storage.DEFAULT_SETTINGS.homeScrollStep, 40);
+  assert.equal(Storage.DEFAULT_SETTINGS.homeFastScrollStep, 100);
+
+  const defaults = Storage.normalizeSettings({});
+  assert.equal(defaults.homeScrollStep, 40);
+  assert.equal(defaults.homeFastScrollStep, 100);
+
+  const custom = Storage.normalizeSettings({
+    homeScrollStep: 65,
+    homeFastScrollStep: 180,
+  });
+  assert.equal(custom.homeScrollStep, 65);
+  assert.equal(custom.homeFastScrollStep, 180);
+
+  const clamped = Storage.normalizeSettings({
+    homeScrollStep: 5,
+    homeFastScrollStep: 500,
+  });
+  assert.equal(clamped.homeScrollStep, 10);
+  assert.equal(clamped.homeFastScrollStep, 300);
+
+  const clampedHigh = Storage.normalizeSettings({
+    homeScrollStep: 200,
+    homeFastScrollStep: 10,
+  });
+  assert.equal(clampedHigh.homeScrollStep, 150);
+  assert.equal(clampedHigh.homeFastScrollStep, 30);
+});

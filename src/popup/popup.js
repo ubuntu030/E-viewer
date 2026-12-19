@@ -14,6 +14,10 @@
     dirGroup: document.getElementById('dir-group'),
     homeModeGroup: document.getElementById('home-mode-group'),
     homeInfGroup: document.getElementById('home-inf-group'),
+    homeScrollSlider: document.getElementById('home-scroll-slider'),
+    homeScrollDisplay: document.getElementById('home-scroll-display'),
+    homeFastSlider: document.getElementById('home-fast-slider'),
+    homeFastDisplay: document.getElementById('home-fast-display'),
     zoomSlider: document.getElementById('zoom-slider'),
     zoomDisplay: document.getElementById('zoom-display'),
     gapSlider: document.getElementById('gap-slider'),
@@ -90,6 +94,10 @@
     setSegmentedActive(els.dirGroup, settings.horizontalDirection);
     setSegmentedActive(els.homeModeGroup, settings.homeEnhanced !== false ? 'on' : 'off');
     setSegmentedActive(els.homeInfGroup, settings.homeInfiniteScroll !== false ? 'on' : 'off');
+    els.homeScrollSlider.value = String(settings.homeScrollStep);
+    els.homeScrollDisplay.textContent = `${settings.homeScrollStep}%`;
+    els.homeFastSlider.value = String(settings.homeFastScrollStep);
+    els.homeFastDisplay.textContent = `${settings.homeFastScrollStep}%`;
     els.zoomSlider.value = String(settings.zoom);
     els.zoomDisplay.textContent = `${settings.zoom}%`;
     els.gapSlider.value = String(settings.pageGap);
@@ -141,6 +149,26 @@
       const next = await Storage.saveSettings({ homeInfiniteScroll });
       renderSettings(next);
       showToast(homeInfiniteScroll ? '首頁自動無限捲動：開啟' : '首頁自動無限捲動：關閉');
+    });
+
+    els.homeScrollSlider.addEventListener('input', () => {
+      els.homeScrollDisplay.textContent = `${els.homeScrollSlider.value}%`;
+    });
+
+    els.homeScrollSlider.addEventListener('change', async () => {
+      const homeScrollStep = Number(els.homeScrollSlider.value) || 40;
+      await Storage.saveSettings({ homeScrollStep });
+      showToast(`首頁上下捲動距離：${homeScrollStep}%`);
+    });
+
+    els.homeFastSlider.addEventListener('input', () => {
+      els.homeFastDisplay.textContent = `${els.homeFastSlider.value}%`;
+    });
+
+    els.homeFastSlider.addEventListener('change', async () => {
+      const homeFastScrollStep = Number(els.homeFastSlider.value) || 100;
+      await Storage.saveSettings({ homeFastScrollStep });
+      showToast(`首頁左右快捲距離：${homeFastScrollStep}%`);
     });
 
     els.toggleEnabled.addEventListener('change', async () => {
@@ -216,43 +244,6 @@
       }
       await Storage.clearAllProgress();
       await refreshHistoryCount();
-    await refreshFavoritesCount();
-
-    els.btnOpenFavorites.addEventListener('click', () => {
-      if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.query) return;
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const tab = tabs && tabs[0];
-        if (!tab || !tab.id) {
-          showToast('請先切換到 ExHentai / E-Hentai 分頁');
-          return;
-        }
-        chrome.tabs.sendMessage(tab.id, { type: 'OPEN_FAVORITES' }, () => {
-          if (chrome.runtime && chrome.runtime.lastError) {
-            showToast('請先重新整理或前往 ExHentai / E-Hentai 頁面');
-            return;
-          }
-          window.close();
-        });
-      });
-    });
-
-    els.homeModeGroup.addEventListener('click', async (e) => {
-      const btn = e.target.closest('button');
-      if (!btn || !btn.dataset.value) return;
-      const homeEnhanced = btn.dataset.value === 'on';
-      const next = await Storage.saveSettings({ homeEnhanced });
-      renderSettings(next);
-      showToast(homeEnhanced ? '首頁強化大圖網格：開啟' : '首頁已切回原版排版');
-    });
-
-    els.homeInfGroup.addEventListener('click', async (e) => {
-      const btn = e.target.closest('button');
-      if (!btn || !btn.dataset.value) return;
-      const homeInfiniteScroll = btn.dataset.value === 'on';
-      const next = await Storage.saveSettings({ homeInfiniteScroll });
-      renderSettings(next);
-      showToast(homeInfiniteScroll ? '首頁自動無限捲動：開啟' : '首頁自動無限捲動：關閉');
-    });
       showToast('已清除所有閱讀進度');
     });
   }
