@@ -30,6 +30,7 @@
       "js": [
         "src/shared/storage.js",
         "src/shared/favorites-store.js",
+        "src/shared/history-store.js",
         "src/content/parser.js",
         "src/content/gallery-store.js",
         "src/content/image-loader.js",

@@ -256,6 +256,30 @@ input[type="range"] {
   flex-shrink: 0;
 }
 
+.history-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-hist {
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 1px solid #6b8fc9;
+  background: #283548;
+  color: #cfe0ff;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-hist:hover {
+  background: #33455e;
+  border-color: #88aef0;
+}
+
 .btn-fav:hover {
   background: #524129;
   border-color: #e6b45c;

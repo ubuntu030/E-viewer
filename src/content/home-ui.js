@@ -102,6 +102,19 @@
 .eh-hb-btn.fav-lib:hover {
   background: #524129;
 }
+.eh-hb-btn.hist-lib {
+  background: #283548;
+  border-color: #6b8fc9;
+  color: #cfe0ff;
+}
+.eh-hb-btn.hist-lib:hover {
+  background: #33455e;
+}
+.eh-home-bar.light .eh-hb-btn.hist-lib {
+  background: #e1e8f3;
+  border-color: #7c96be;
+  color: #263d5e;
+}
 .eh-hb-status {
   font-size: 12px;
   color: #9fa7b8;
@@ -215,6 +228,26 @@
   letter-spacing: 0.02em;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
   pointer-events: none;
+}
+.eh-read-badge {
+  position: absolute;
+  bottom: 7px;
+  left: 7px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15, 18, 24, 0.86);
+  border: 1px solid rgba(122, 162, 247, 0.55);
+  color: #dbe8ff;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.eh-read-badge.completed {
+  background: rgba(20, 48, 45, 0.9);
+  border-color: rgba(115, 218, 202, 0.7);
+  color: #9ff0e4;
 }
 
 /* Favorite button cluster */
@@ -588,6 +621,7 @@
       this.parser = opts.parser || ns.Parser;
       this.storage = opts.storage || ns.Storage;
       this.favorites = opts.favorites || ns.Favorites;
+      this.history = opts.history || ns.History || null;
       this.favoritesUI = opts.favoritesUI;
       this.settings = { ...(opts.settings || (this.storage && this.storage.DEFAULT_SETTINGS) || {}) };
       this.isLightTheme = typeof location !== 'undefined' && location.hostname === 'e-hentai.org';
@@ -604,12 +638,14 @@
       this.cooldownUntil = 0;
       this.lastError = '';
       this.favoritesData = this.favorites.makeDefaultData();
+      this.historyData = this.history ? this.history.makeDefaultData() : { version: 1, items: {} };
 
       this.host = null;
       this.shadow = null;
       this.els = {};
       this.observer = null;
       this.unsubFav = null;
+      this.unsubHistory = null;
       this._onKeyDownBound = null;
       this._onScrollBound = null;
       this._scrollRaf = 0;
@@ -655,6 +691,19 @@
         this.favoritesData = d;
         this._syncAllFavoriteStates();
       });
+
+      if (this.history) {
+        this.history.getData().then((d) => {
+          if (this.destroyed) return;
+          this.historyData = d;
+          this._syncAllHistoryStates();
+        });
+        this.unsubHistory = this.history.onChange((d) => {
+          if (this.destroyed) return;
+          this.historyData = d;
+          this._syncAllHistoryStates();
+        });
+      }
 
       this._onKeyDownBound = (e) => this._handleKeyDown(e);
       window.addEventListener('keydown', this._onKeyDownBound, true);
@@ -817,12 +866,18 @@
         this._applyLayoutState();
       });
 
+      const btnHistory = el('button', 'eh-hb-btn hist-lib', '🕒 歷史 (0)');
+      btnHistory.title = '開啟閱讀歷史紀錄';
+      btnHistory.addEventListener('click', () => {
+        if (this.favoritesUI) this.favoritesUI.openLibrary({ tab: 'history' });
+      });
+
       const btnLib = el('button', 'eh-hb-btn fav-lib', '★ 收藏庫 (0)');
       btnLib.addEventListener('click', () => {
         if (this.favoritesUI) this.favoritesUI.openLibrary();
       });
 
-      rightGroup.append(status, btnFloatToggle, btnLib);
+      rightGroup.append(status, btnFloatToggle, btnHistory, btnLib);
       bar.append(leftGroup, rightGroup);
 
       // Enhanced Grid
@@ -961,6 +1016,7 @@
         fastVal,
         status,
         btnFloatToggle,
+        btnHistory,
         btnLib,
         grid,
         footer,
@@ -1238,6 +1294,7 @@
 
       card.append(coverBox, info);
       this._updateCardFavoriteState(card, item.gid);
+      this._updateCardHistoryState(card, item.gid);
       return card;
     }
 
@@ -1307,6 +1364,39 @@
         const isFav = Boolean(this.favoritesData.items[String(gid)]);
         btn.classList.toggle('active', isFav);
         btn.textContent = isFav ? '♥' : '♡';
+      }
+    }
+
+    _updateCardHistoryState(card, gid) {
+      const coverBox = card.querySelector('.eh-cover-box');
+      if (!coverBox) return;
+      const existing = coverBox.querySelector('.eh-read-badge');
+      const histItem = this.historyData && this.historyData.items ? this.historyData.items[String(gid)] : null;
+      if (!histItem) {
+        if (existing) existing.remove();
+        return;
+      }
+      const completed = this.history && typeof this.history.isCompleted === 'function'
+        ? this.history.isCompleted(histItem)
+        : Boolean(histItem.pages > 0 && histItem.lastPage >= histItem.pages);
+      const label = completed
+        ? '✓ 已讀完'
+        : histItem.pages > 0
+          ? `已看 ${histItem.lastPage}/${histItem.pages}`
+          : `已看第 ${histItem.lastPage} 頁`;
+      const badge = existing || el('span', 'eh-read-badge', '');
+      badge.className = `eh-read-badge${completed ? ' completed' : ''}`;
+      badge.textContent = label;
+      if (!existing) coverBox.appendChild(badge);
+    }
+
+    _syncAllHistoryStates() {
+      const total = this.historyData && this.historyData.items ? Object.keys(this.historyData.items).length : 0;
+      if (this.els.btnHistory) {
+        this.els.btnHistory.textContent = `🕒 歷史 (${total})`;
+      }
+      for (const [gid, card] of this.cardEls.entries()) {
+        this._updateCardHistoryState(card, gid);
       }
     }
 
@@ -1450,6 +1540,7 @@
       cancelAnimationFrame(this._scrollRaf);
       if (this.observer) this.observer.disconnect();
       if (this.unsubFav) this.unsubFav();
+      if (this.unsubHistory) this.unsubHistory();
       if (this._onKeyDownBound) {
         window.removeEventListener('keydown', this._onKeyDownBound, true);
         this._onKeyDownBound = null;

@@ -3,6 +3,7 @@
 
   const Storage = globalThis.EHReader && globalThis.EHReader.Storage;
   const Favorites = globalThis.EHReader && globalThis.EHReader.Favorites;
+  const History = globalThis.EHReader && globalThis.EHReader.History;
   if (!Storage) return;
 
   const els = {
@@ -28,6 +29,7 @@
     hScrollSlider: document.getElementById('hscroll-slider'),
     hScrollDisplay: document.getElementById('hscroll-display'),
     historyCount: document.getElementById('history-count'),
+    btnOpenHistory: document.getElementById('btn-open-history'),
     btnClearHistory: document.getElementById('btn-clear-history'),
     toast: document.getElementById('popup-toast'),
   };
@@ -78,8 +80,10 @@
   }
 
   async function refreshHistoryCount() {
-    const count = await Storage.getProgressCount();
-    els.historyCount.textContent = `已記錄 ${count} 本相簿`;
+    const progressCount = await Storage.getProgressCount();
+    const histCount = History ? Object.keys((await History.getData()).items || {}).length : 0;
+    const count = Math.max(histCount, progressCount);
+    els.historyCount.textContent = `已記錄 ${count} 本漫畫`;
   }
 
   async function refreshFavoritesCount() {
@@ -247,15 +251,39 @@
       showToast(`橫向按鍵捲動距離：${horizontalScrollStep}%`);
     });
 
+    if (els.btnOpenHistory) {
+      els.btnOpenHistory.addEventListener('click', () => {
+        if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.query) return;
+        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+          const tab = tabs && tabs[0];
+          if (!tab || !tab.id) {
+            showToast('請先切換到 ExHentai / E-Hentai 分頁');
+            return;
+          }
+          chrome.tabs.sendMessage(tab.id, { type: 'OPEN_HISTORY' }, () => {
+            if (chrome.runtime && chrome.runtime.lastError) {
+              showToast('請先重新整理或前往 ExHentai / E-Hentai 頁面');
+              return;
+            }
+            window.close();
+          });
+        });
+      });
+    }
+
     els.btnClearHistory.addEventListener('click', async () => {
-      const count = await Storage.getProgressCount();
-      if (count === 0) {
+      const progressCount = await Storage.getProgressCount();
+      const histCount = History ? Object.keys((await History.getData()).items || {}).length : 0;
+      if (progressCount === 0 && histCount === 0) {
         showToast('目前沒有可清除的紀錄');
         return;
       }
+      if (History) {
+        await History.clearAll();
+      }
       await Storage.clearAllProgress();
       await refreshHistoryCount();
-      showToast('已清除所有閱讀進度');
+      showToast('已清除所有閱讀歷史與進度');
     });
   }
 

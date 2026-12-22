@@ -6,7 +6,7 @@
     return;
   }
 
-  const { Storage, Favorites, Parser, GalleryStore, ImageLoader, ReaderUI, FavoritesUI, HomeUI } = ns;
+  const { Storage, Favorites, History, Parser, GalleryStore, ImageLoader, ReaderUI, FavoritesUI, HomeUI } = ns;
 
   const PROGRESS_BAR_ID = 'eh-reader-resume-bar';
   const REOPEN_BTN_ID = 'eh-reader-reopen-pill';
@@ -15,7 +15,7 @@
   let activeReader = null;
   let activeHome = null;
   let reopenPill = null;
-  const favoritesUI = Favorites && FavoritesUI ? new FavoritesUI(Favorites) : null;
+  const favoritesUI = Favorites && FavoritesUI ? new FavoritesUI(Favorites, History) : null;
 
   function isExHentai() {
     return location.hostname === 'exhentai.org';
@@ -90,6 +90,11 @@
         background: ${dark ? '#3b301f' : '#efe3c6'};
         color: ${dark ? '#ffe2a4' : '#593e10'};
       }
+      #${PROGRESS_BAR_ID} .eh-rb-btn.hist-lib {
+        border-color: ${dark ? '#6b8fc9' : '#5b78a3'};
+        background: ${dark ? '#283548' : '#e1e8f3'};
+        color: ${dark ? '#cfe0ff' : '#263d5e'};
+      }
       #${PROGRESS_BAR_ID} .eh-rb-fav-group {
         display: inline-flex;
         align-items: stretch;
@@ -154,6 +159,7 @@
       imageLoader,
       storage: Storage,
       favorites: Favorites,
+      history: History,
       favoritesUI,
       galleryMeta,
       settings: currentSettings,
@@ -203,6 +209,7 @@
     let lastReadPage = parsed.items.length > 0 ? parsed.items[0].page : 1;
     let savedProgress = await Storage.getGalleryProgress(parsed.gid);
     let favData = Favorites ? await Favorites.getData() : null;
+    let histData = History ? await History.getData() : null;
 
     // Silently backfill/upgrade namespace tags for already-favorited galleries (0 extra requests)
     if (Favorites && favData && favData.items[parsed.gid] && galleryMeta.tags.length > 0) {
@@ -322,6 +329,15 @@
         actions.append(favGroup, btnLib);
       }
 
+      if (History && favoritesUI) {
+        const totalHistory = histData && histData.items ? Object.keys(histData.items).length : 0;
+        const btnHistory = document.createElement('button');
+        btnHistory.className = 'eh-rb-btn hist-lib';
+        btnHistory.textContent = `🕒 歷史 (${totalHistory})`;
+        btnHistory.addEventListener('click', () => favoritesUI.openLibrary({ tab: 'history' }));
+        actions.appendChild(btnHistory);
+      }
+
       if (hasValidProgress) {
         const btnContinue = document.createElement('button');
         btnContinue.className = 'eh-rb-btn';
@@ -349,6 +365,13 @@
     if (Favorites) {
       Favorites.onChange((nextFavData) => {
         favData = nextFavData;
+        renderGalleryBar();
+      });
+    }
+    if (History) {
+      History.onChange(async (nextHistData) => {
+        histData = nextHistData;
+        savedProgress = await Storage.getGalleryProgress(parsed.gid);
         renderGalleryBar();
       });
     }
@@ -492,6 +515,7 @@
       parser: Parser,
       storage: Storage,
       favorites: Favorites,
+      history: History,
       favoritesUI,
       settings: currentSettings,
     });
@@ -514,7 +538,12 @@
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         if (msg && msg.type === 'OPEN_FAVORITES' && favoritesUI) {
-          favoritesUI.openLibrary();
+          favoritesUI.openLibrary({ tab: 'favorites' });
+          sendResponse({ ok: true });
+          return true;
+        }
+        if (msg && msg.type === 'OPEN_HISTORY' && favoritesUI) {
+          favoritesUI.openLibrary({ tab: 'history' });
           sendResponse({ ok: true });
           return true;
         }

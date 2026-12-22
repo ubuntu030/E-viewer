@@ -128,10 +128,13 @@
 
     <section class="card history-card">
       <div class="history-info">
-        <span class="label-main">閱讀進度紀錄</span>
-        <span id="history-count" class="label-sub">已記錄 0 本相簿</span>
+        <span class="label-main">🕒 閱讀歷史與進度</span>
+        <span id="history-count" class="label-sub">已記錄 0 本漫畫</span>
       </div>
-      <button type="button" id="btn-clear-history" class="btn-danger">清除紀錄</button>
+      <div class="history-actions">
+        <button type="button" id="btn-open-history" class="btn-hist">開啟歷史</button>
+        <button type="button" id="btn-clear-history" class="btn-danger">清除</button>
+      </div>
     </section>
 
     <div id="popup-toast" class="toast"></div>
@@ -139,6 +142,7 @@
 
   <script src="../shared/storage.js"></script>
   <script src="../shared/favorites-store.js"></script>
+  <script src="../shared/history-store.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

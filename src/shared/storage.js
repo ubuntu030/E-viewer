@@ -3,7 +3,7 @@
 
   const SETTINGS_KEY = 'ehReaderSettings';
   const PROGRESS_KEY = 'ehReaderProgress';
-  const MAX_PROGRESS_ENTRIES = 200;
+  const MAX_PROGRESS_ENTRIES = 1000;
 
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
@@ -188,6 +188,16 @@
     return Object.keys(map).length;
   }
 
+  async function removeGalleryProgress(gid) {
+    if (!gid) return;
+    const key = String(gid);
+    const map = { ...(await getAllProgress()) };
+    if (Object.prototype.hasOwnProperty.call(map, key)) {
+      delete map[key];
+      await storageSet({ [PROGRESS_KEY]: map });
+    }
+  }
+
   async function clearAllProgress() {
     await storageSet({ [PROGRESS_KEY]: {} });
   }
@@ -215,6 +225,7 @@
     getGalleryProgress,
     saveGalleryProgress,
     getProgressCount,
+    removeGalleryProgress,
     clearAllProgress,
     onSettingsChanged,
   };

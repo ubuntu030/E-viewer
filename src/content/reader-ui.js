@@ -24,9 +24,11 @@
       this.imageLoader = opts.imageLoader;
       this.storage = opts.storage || (root.EHReader && root.EHReader.Storage);
       this.favorites = opts.favorites || (root.EHReader && root.EHReader.Favorites);
+      this.history = opts.history || (root.EHReader && root.EHReader.History) || null;
       this.favoritesUI = opts.favoritesUI || null;
       this.galleryMeta = opts.galleryMeta || null;
       this.favoritesData = this.favorites ? this.favorites.makeDefaultData() : null;
+      this._historySessionRecorded = false;
       this.styles = opts.styles || (root.EHReader && root.EHReader.READER_STYLES) || '';
       this.initialPage = Math.max(1, Number(opts.initialPage) || 1);
       this.settings = { ...(opts.settings || (this.storage && this.storage.DEFAULT_SETTINGS) || {}) };
@@ -106,6 +108,8 @@
         this._scrollToPageInstant(this.initialPage);
         this.pendingScrollToPage = null;
         this._setActivePage(this.initialPage, { scrollSidebar: true, saveProgress: true });
+        this._historySessionRecorded = true;
+        this._recordHistory(this.initialPage, { incrementCount: true });
         this.imageLoader.setFocusPage(this.initialPage);
         this._checkChunkBoundaryAutoLoad(this.initialPage);
         this.els.viewport.focus({ preventScroll: true });
@@ -219,6 +223,9 @@
       const btnFavLib = el('button', 'eh-btn fav-lib', '★ 收藏庫');
       btnFavLib.title = '開啟漫畫收藏庫';
 
+      const btnHistory = el('button', 'eh-btn', '🕒 歷史');
+      btnHistory.title = '開啟閱讀歷史紀錄';
+
       const btnHideTb = el('button', 'eh-btn eh-btn-icon', '▲');
       btnHideTb.title = '隱藏工具列 (H)';
 
@@ -243,6 +250,7 @@
         spacer,
         favGroup,
         btnFavLib,
+        btnHistory,
         btnHideTb,
         btnClose
       );
@@ -306,6 +314,7 @@
         btnFav,
         btnFavMenu,
         btnFavLib,
+        btnHistory,
         btnHideTb,
         btnClose,
         viewport,
@@ -493,6 +502,9 @@
       });
       this.els.btnFavLib.addEventListener('click', () => {
         if (this.favoritesUI) this.favoritesUI.openLibrary();
+      });
+      this.els.btnHistory.addEventListener('click', () => {
+        if (this.favoritesUI) this.favoritesUI.openLibrary({ tab: 'history' });
       });
 
       // Toolbar hide/show
@@ -826,6 +838,18 @@
     setGalleryMeta(meta) {
       this.galleryMeta = { ...(this.galleryMeta || {}), ...(meta || {}) };
       this._syncFavoriteButton();
+      if (this._historySessionRecorded && !this.destroyed) {
+        this._recordHistory(this.currentPage, { incrementCount: false });
+      }
+    }
+
+    _recordHistory(page, { incrementCount = false } = {}) {
+      if (!this.history || !this.galleryStore || !this.galleryStore.gid) return;
+      this.history.recordRead(this._getFavoriteMeta(), {
+        page: page || this.currentPage || 1,
+        total: this.galleryStore.totalImages || 0,
+        incrementCount,
+      });
     }
 
     _getFavoriteMeta() {
@@ -859,6 +883,18 @@
 
     close() {
       if (this.destroyed) return;
+      if (this.progressTimer) {
+        clearTimeout(this.progressTimer);
+        this.progressTimer = 0;
+        if (this.storage && this.galleryStore.gid) {
+          this.storage.saveGalleryProgress(
+            this.galleryStore.gid,
+            this.currentPage,
+            this.galleryStore.totalImages
+          );
+        }
+        this._recordHistory(this.currentPage, { incrementCount: false });
+      }
       this.destroyed = true;
       cancelAnimationFrame(this.scrollRaf);
       clearTimeout(this.progressTimer);
@@ -1393,12 +1429,14 @@
       if (saveProgress && this.storage && this.galleryStore.gid) {
         clearTimeout(this.progressTimer);
         this.progressTimer = setTimeout(() => {
+          this.progressTimer = 0;
           if (this.destroyed) return;
           this.storage.saveGalleryProgress(
             this.galleryStore.gid,
             this.currentPage,
             this.galleryStore.totalImages
           );
+          this._recordHistory(this.currentPage, { incrementCount: false });
         }, 500);
       }
     }

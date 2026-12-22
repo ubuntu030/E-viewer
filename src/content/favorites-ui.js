@@ -180,6 +180,73 @@
   color: #ffb8c6;
 }
 .fav-btn.danger:hover { background: #5a2c38; border-color: #f7768e; }
+.fav-btn.fav-active {
+  background: #4e2231;
+  border-color: #f7768e;
+  color: #ffd0da;
+}
+.fav-btn.fav-active:hover { background: #612a3d; }
+
+/* Mode Switcher Tabs in Sidebar */
+.fav-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid #3a3f4d;
+  background: #20232b;
+}
+.fav-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid #3f4657;
+  background: #2b2f3a;
+  color: #c5ccd9;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.fav-mode-tab:hover {
+  background: #363b49;
+  color: #f1f3f8;
+}
+.fav-mode-tab.active {
+  background: #2f436e;
+  border-color: #7aa2f7;
+  color: #eef4ff;
+}
+.fav-progress-badge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(15, 17, 22, 0.86);
+  border: 1px solid rgba(122, 162, 247, 0.45);
+  color: #dbe8ff;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.fav-progress-badge.completed {
+  border-color: rgba(115, 218, 202, 0.65);
+  background: rgba(20, 48, 45, 0.9);
+  color: #9ff0e4;
+}
+.fav-hist-meta {
+  font-size: 11px;
+  color: #96a0b5;
+  font-variant-numeric: tabular-nums;
+}
 .fav-pop-foot {
   display: flex;
   align-items: center;
@@ -898,13 +965,17 @@
 `;
 
   class FavoritesUI {
-    constructor(favoritesStore) {
+    constructor(favoritesStore, historyStore) {
       this.store = favoritesStore || ns.Favorites;
+      this.history = historyStore || ns.History || null;
       this.storage = ns.Storage;
       this.popoverHost = null;
       this.libraryHost = null;
       this.libraryState = {
+        activeTab: 'favorites',
         selectedCategoryId: 'all',
+        historyFilter: 'all',
+        historySort: 'recent',
         search: '',
         sort: 'newest',
         helpOpen: false,
@@ -927,6 +998,8 @@
       this.backfillProgress = { done: 0, total: 0 };
 
       this.libraryUnsub = null;
+      this.historyUnsub = null;
+      this._switchTabFn = null;
       this.popoverKeyHandler = null;
       this.libraryKeyHandler = null;
     }
@@ -1078,6 +1151,11 @@
         this.libraryUnsub();
         this.libraryUnsub = null;
       }
+      if (this.historyUnsub) {
+        this.historyUnsub();
+        this.historyUnsub = null;
+      }
+      this._switchTabFn = null;
       if (this.libraryKeyHandler) {
         window.removeEventListener('keydown', this.libraryKeyHandler, true);
         this.libraryKeyHandler = null;
@@ -1089,8 +1167,18 @@
     }
 
     async openLibrary(options) {
-      if (this.libraryHost) return;
       const opts = options || {};
+      if (this.libraryHost) {
+        if ((opts.tab === 'history' || opts.tab === 'favorites') && typeof this._switchTabFn === 'function') {
+          this._switchTabFn(opts.tab);
+        }
+        return;
+      }
+      if (opts.tab === 'history' && this.history) {
+        this.libraryState.activeTab = 'history';
+      } else if (opts.tab === 'favorites' || !this.history) {
+        this.libraryState.activeTab = 'favorites';
+      }
       if (opts.categoryId) this.libraryState.selectedCategoryId = opts.categoryId;
       this.libraryState.selectionMode = false;
       this.selectedGids.clear();
@@ -1098,6 +1186,7 @@
       this.backfillAbort = false;
 
       let data = await this.store.getData();
+      let historyData = this.history ? await this.history.getData() : { version: 1, items: {} };
       if (this.storage && typeof this.storage.getSettings === 'function') {
         const s = await this.storage.getSettings();
         this.libraryState.hoverTagsEnabled = s.favoritesHoverTags !== false;
@@ -1129,8 +1218,31 @@
 
       // Sidebar
       const sidebar = el('aside', 'fav-sidebar');
-      sidebar.appendChild(el('div', 'fav-sb-head', '★ 漫畫收藏庫'));
-      sidebar.appendChild(el('div', 'fav-sb-hint', '拖曳卡片至分類可移動（Ctrl＋拖曳為加入）'));
+      const modeTabs = el('div', 'fav-mode-tabs');
+      const btnModeFav = el('button', 'fav-mode-tab', '★ 收藏庫');
+      btnModeFav.type = 'button';
+      const btnModeHist = el('button', 'fav-mode-tab', '🕒 閱讀歷史');
+      btnModeHist.type = 'button';
+      if (!this.history) btnModeHist.style.display = 'none';
+      modeTabs.append(btnModeFav, btnModeHist);
+      sidebar.appendChild(modeTabs);
+
+      const switchTab = (nextTab) => {
+        const target = nextTab === 'history' && this.history ? 'history' : 'favorites';
+        if (this.libraryState.activeTab === target) return;
+        this.libraryState.activeTab = target;
+        this.libraryState.selectionMode = false;
+        this.selectedGids.clear();
+        this.lastClickedGid = null;
+        hideHoverPop(true);
+        renderAll();
+      };
+      this._switchTabFn = switchTab;
+      btnModeFav.addEventListener('click', () => switchTab('favorites'));
+      btnModeHist.addEventListener('click', () => switchTab('history'));
+
+      const sbHint = el('div', 'fav-sb-hint', '拖曳卡片至分類可移動（Ctrl＋拖曳為加入）');
+      sidebar.appendChild(sbHint);
       const catList = el('div', 'fav-cat-list');
       sidebar.appendChild(catList);
 
@@ -1194,6 +1306,23 @@
 
       sbFoot.append(btnExport, btnImport, fileInput);
       sidebar.appendChild(sbFoot);
+
+      const histFoot = el('div', 'fav-sb-foot');
+      const btnClearHist = el('button', 'fav-btn danger', '🗑 清空全部歷史');
+      btnClearHist.type = 'button';
+      btnClearHist.addEventListener('click', async () => {
+        if (!this.history) return;
+        const count = Object.keys(historyData.items || {}).length;
+        if (count === 0) {
+          showToast('目前沒有閱讀歷史');
+          return;
+        }
+        if (!window.confirm(`確定要清空全部 ${count} 筆閱讀歷史與對應的閱讀進度嗎？`)) return;
+        await this.history.clearAll();
+        showToast('已清空所有閱讀歷史與進度');
+      });
+      histFoot.appendChild(btnClearHist);
+      sidebar.appendChild(histFoot);
 
       // Main Panel
       const main = el('section', 'fav-main');
@@ -1287,6 +1416,24 @@
         renderGrid();
       });
 
+      const histSortSelect = document.createElement('select');
+      histSortSelect.className = 'fav-select';
+      for (const [val, label] of [
+        ['recent', '最近閱讀'],
+        ['oldest', '最早閱讀'],
+        ['title', '標題 A-Z'],
+        ['pages', '頁數最多'],
+      ]) {
+        const opt = el('option', '', label);
+        opt.value = val;
+        if (val === this.libraryState.historySort) opt.selected = true;
+        histSortSelect.appendChild(opt);
+      }
+      histSortSelect.addEventListener('change', () => {
+        this.libraryState.historySort = histSortSelect.value;
+        renderHistoryGrid();
+      });
+
       const countLabel = el('span', '', '');
       countLabel.style.fontSize = '12px';
       countLabel.style.color = '#9aa2b4';
@@ -1356,6 +1503,7 @@
         btnHelp,
         btnBackfill,
         sortSelect,
+        histSortSelect,
         countLabel,
         closeBtn
       );
@@ -2258,19 +2406,238 @@
         }
       };
 
+      const renderHistorySidebar = () => {
+        catList.textContent = '';
+        const counts = this.history
+          ? this.history.getFilterCounts(Object.values(historyData.items || {}))
+          : { all: 0, today: 0, week: 0, month: 0, reading: 0, completed: 0 };
+
+        const filterDefs = [
+          ['all', '全部歷史', counts.all],
+          ['today', '今天', counts.today],
+          ['week', '最近 7 天', counts.week],
+          ['month', '最近 30 天', counts.month],
+          ['reading', '未讀完', counts.reading],
+          ['completed', '已讀完', counts.completed],
+        ];
+        for (const [id, label, count] of filterDefs) {
+          const row = el('div', 'fav-cat-row');
+          if (this.libraryState.historyFilter === id) row.classList.add('active');
+          row.append(
+            el('span', 'fav-cat-name', label),
+            el('span', 'fav-cat-count', String(count))
+          );
+          row.addEventListener('click', () => {
+            this.libraryState.historyFilter = id;
+            renderAll();
+          });
+          catList.appendChild(row);
+        }
+      };
+
+      const renderHistoryGrid = () => {
+        grid.textContent = '';
+        grid.classList.remove('has-selection', 'selection-mode');
+        if (!this.history) {
+          visibleItems = [];
+          countLabel.textContent = '共 0 本';
+          return;
+        }
+
+        const items = this.history.filterHistory(Object.values(historyData.items || {}), {
+          filter: this.libraryState.historyFilter,
+          search: this.libraryState.search,
+        });
+
+        if (this.libraryState.historySort === 'oldest') {
+          items.sort((a, b) => (a.lastReadAt || 0) - (b.lastReadAt || 0));
+        } else if (this.libraryState.historySort === 'title') {
+          items.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+        } else if (this.libraryState.historySort === 'pages') {
+          items.sort((a, b) => (b.pages || 0) - (a.pages || 0));
+        } else {
+          items.sort((a, b) => (b.lastReadAt || 0) - (a.lastReadAt || 0));
+        }
+
+        visibleItems = items;
+        countLabel.textContent = `共 ${items.length} 本`;
+
+        if (items.length === 0) {
+          gridScroll.querySelector('.fav-empty')?.remove();
+          const hasFilter = Boolean(this.libraryState.search.trim() || this.libraryState.historyFilter !== 'all');
+          const empty = el(
+            'div',
+            'fav-empty',
+            hasFilter ? '找不到符合條件的閱讀紀錄。' : '目前還沒有閱讀歷史紀錄，打開漫畫閱讀器後會自動記錄。'
+          );
+          gridScroll.appendChild(empty);
+          return;
+        }
+        gridScroll.querySelector('.fav-empty')?.remove();
+
+        for (const item of items) {
+          const card = el('div', 'fav-card');
+          card.dataset.gid = item.gid;
+
+          card.addEventListener('mouseenter', () => {
+            if (!this.libraryState.hoverTagsEnabled) return;
+            clearTimeout(this.hoverHideTimer);
+            this.hoverHideTimer = 0;
+            clearTimeout(this.hoverShowTimer);
+            this.hoverShowTimer = setTimeout(() => {
+              showHoverPop(card, item);
+            }, HOVER_SHOW_DELAY_MS);
+          });
+          card.addEventListener('mouseleave', () => {
+            hideHoverPop(false);
+          });
+
+          const coverLink = el('a', 'fav-cover-wrap');
+          coverLink.href = item.url || '#';
+          coverLink.title = item.title;
+
+          if (item.coverUrl) {
+            const img = el('img', 'fav-cover-img');
+            img.src = item.coverUrl;
+            img.alt = item.title;
+            img.loading = 'lazy';
+            img.referrerPolicy = 'no-referrer';
+            img.addEventListener('error', () => {
+              img.replaceWith(el('div', 'fav-cover-fallback', '封面暫時無法載入'));
+            });
+            coverLink.appendChild(img);
+          } else {
+            coverLink.appendChild(el('div', 'fav-cover-fallback', '無封面預覽'));
+          }
+
+          if (item.siteCategory) {
+            const badge = el('span', 'fav-site-badge', item.siteCategory);
+            badge.style.background = getCategoryColor(item.siteCategory);
+            coverLink.appendChild(badge);
+          }
+
+          const completed = this.history.isCompleted(item);
+          const progressText = completed
+            ? '✓ 已讀完'
+            : item.pages > 0
+              ? `第 ${item.lastPage} / ${item.pages} 頁`
+              : `第 ${item.lastPage} 頁`;
+          const progressBadge = el('span', `fav-progress-badge${completed ? ' completed' : ''}`, progressText);
+          coverLink.appendChild(progressBadge);
+
+          const body = el('div', 'fav-card-body');
+          const titleLink = el('a', 'fav-card-title', item.title);
+          titleLink.href = item.url || '#';
+          titleLink.title = item.title;
+
+          const relTime = this.history.formatRelativeTime(item.lastReadAt);
+          const metaText = item.readCount > 1 ? `${relTime} · 已讀 ${item.readCount} 次` : relTime;
+          const histMeta = el('div', 'fav-hist-meta', metaText);
+          body.append(titleLink, histMeta);
+
+          if (Array.isArray(item.tags) && item.tags.length > 0) {
+            const tagRow = el('div', 'fav-pills');
+            for (const tag of item.tags.slice(0, 3)) {
+              const tBtn = el('button', 'fav-card-tag', tag);
+              tBtn.type = 'button';
+              tBtn.title = `搜尋標籤：${tag}`;
+              tBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                searchInput.value = tag;
+                this.libraryState.search = tag;
+                renderAll();
+              });
+              tagRow.appendChild(tBtn);
+            }
+            if (item.tags.length > 3) {
+              tagRow.appendChild(el('span', 'fav-tag-hint', `+${item.tags.length - 3}`));
+            }
+            body.appendChild(tagRow);
+          }
+
+          const actions = el('div', 'fav-card-actions');
+          const isFav = Boolean(data.items[item.gid]);
+          const btnFav = el('button', `fav-btn${isFav ? ' fav-active' : ''}`, isFav ? '♥ 已收藏' : '♡ 收藏');
+          btnFav.type = 'button';
+          btnFav.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!data.items[item.gid]) {
+              await this.store.quickAddFavorite(item);
+              showToast('已加入收藏');
+            } else {
+              this.openCategoryPopover(btnFav.getBoundingClientRect(), item);
+            }
+          });
+          const btnDel = el('button', 'fav-btn danger', '移除');
+          btnDel.type = 'button';
+          btnDel.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            await this.history.removeEntry(item.gid);
+            showToast('已從閱讀歷史移除');
+          });
+          actions.append(btnFav, btnDel);
+
+          body.appendChild(actions);
+          card.append(coverLink, body);
+          grid.appendChild(card);
+        }
+      };
+
       const renderAll = () => {
-        updateBackfillButton();
-        updateSelectModeButton();
+        const isHist = this.libraryState.activeTab === 'history' && Boolean(this.history);
+        const favCount = Object.keys(data.items || {}).length;
+        const histCount = Object.keys((historyData && historyData.items) || {}).length;
+        btnModeFav.classList.toggle('active', !isHist);
+        btnModeFav.textContent = `★ 收藏 (${favCount})`;
+        btnModeHist.classList.toggle('active', isHist);
+        btnModeHist.textContent = `🕒 歷史 (${histCount})`;
+
         updateHoverTagsButton();
         updateLayoutControls();
-        renderHelpPanel();
-        renderCategories();
-        renderBulkBar();
-        renderActiveTagsBar();
-        renderTagPanel();
-        renderGrid();
+
+        if (isHist) {
+          sbHint.textContent = '依閱讀時間記錄，上限 1,000 筆';
+          addCatForm.style.display = 'none';
+          sbFoot.style.display = 'none';
+          histFoot.style.display = 'flex';
+          btnSelectMode.style.display = 'none';
+          btnTagToggle.style.display = 'none';
+          btnHelp.style.display = 'none';
+          btnBackfill.style.display = 'none';
+          sortSelect.style.display = 'none';
+          histSortSelect.style.display = '';
+          bulkBar.style.display = 'none';
+          activeTagsBar.style.display = 'none';
+          tagPanel.style.display = 'none';
+          helpPanel.style.display = 'none';
+
+          renderHistorySidebar();
+          renderHistoryGrid();
+        } else {
+          sbHint.textContent = '拖曳卡片至分類可移動（Ctrl＋拖曳為加入）';
+          addCatForm.style.display = 'flex';
+          sbFoot.style.display = 'flex';
+          histFoot.style.display = 'none';
+          btnSelectMode.style.display = '';
+          btnTagToggle.style.display = '';
+          btnHelp.style.display = '';
+          sortSelect.style.display = '';
+          histSortSelect.style.display = 'none';
+
+          updateBackfillButton();
+          updateSelectModeButton();
+          renderHelpPanel();
+          renderCategories();
+          renderBulkBar();
+          renderActiveTagsBar();
+          renderTagPanel();
+          renderGrid();
+        }
+
         if (activeHoverItem && activeHoverCard && hoverPop.style.display === 'flex') {
-          const latest = data.items[activeHoverItem.gid];
+          const sourceMap = isHist ? (historyData.items || {}) : (data.items || {});
+          const latest = sourceMap[activeHoverItem.gid];
           if (latest) {
             activeHoverItem = latest;
             renderHoverPopContent(latest);
@@ -2289,6 +2656,12 @@
         data = nextData;
         renderAll();
       });
+      if (this.history) {
+        this.historyUnsub = this.history.onChange((nextHist) => {
+          historyData = nextHist;
+          renderAll();
+        });
+      }
 
       this.libraryKeyHandler = (e) => {
         if (e.key === 'Escape') {
