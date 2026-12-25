@@ -36,6 +36,26 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function buildResumeUrl(url, page) {
+    if (ns.Parser && typeof ns.Parser.buildResumeGalleryUrl === 'function') {
+      return ns.Parser.buildResumeGalleryUrl(url, page);
+    }
+    if (!url || typeof url !== 'string') return '#';
+    const n = Math.floor(Number(page));
+    const cleanPage = Number.isFinite(n) && n >= 1 ? n : 1;
+    return `${url.replace(/#.*$/, '')}#eh-resume=${cleanPage}`;
+  }
+
+  function navigateToResume(url, page, e) {
+    const target = buildResumeUrl(url, page);
+    if (!target || target === '#') return;
+    if (e && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      window.open(target, '_blank', 'noopener,noreferrer');
+    } else {
+      window.location.href = target;
+    }
+  }
+
   const FAVORITES_CSS = `
 :host {
   all: initial;
@@ -150,6 +170,7 @@
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
 }
 .fav-btn:hover { background: #414656; border-color: #656f87; }
 .fav-btn:disabled {
@@ -227,20 +248,34 @@
   position: absolute;
   bottom: 6px;
   left: 6px;
+  z-index: 4;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(15, 17, 22, 0.86);
-  border: 1px solid rgba(122, 162, 247, 0.45);
+  background: rgba(15, 17, 22, 0.88);
+  border: 1px solid rgba(122, 162, 247, 0.55);
   color: #dbe8ff;
   font-size: 10px;
   font-weight: 700;
+  font-family: inherit;
   font-variant-numeric: tabular-nums;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.fav-progress-badge:hover {
+  background: rgba(47, 67, 110, 0.96);
+  border-color: #7aa2f7;
+  color: #ffffff;
 }
 .fav-progress-badge.completed {
   border-color: rgba(115, 218, 202, 0.65);
   background: rgba(20, 48, 45, 0.9);
   color: #9ff0e4;
+}
+.fav-progress-badge.completed:hover {
+  background: rgba(28, 70, 64, 0.96);
+  border-color: #73daca;
+  color: #e2fff9;
 }
 .fav-hist-meta {
   font-size: 11px;
@@ -2287,7 +2322,7 @@
           // In selection mode, clicking anywhere on the card (except action buttons / new-tab link) selects it
           card.addEventListener('click', (e) => {
             if (this.libraryState.selectionMode) {
-              const interactive = e.target && e.target.closest ? e.target.closest('button, a.open-tab') : null;
+              const interactive = e.target && e.target.closest ? e.target.closest('button, a.open-tab, a.fav-resume-btn') : null;
               if (interactive) return;
               e.preventDefault();
               e.stopPropagation();
@@ -2335,6 +2370,48 @@
             badge.style.background = getCategoryColor(item.siteCategory);
             coverLink.appendChild(badge);
           }
+          const histItem = historyData && historyData.items ? historyData.items[item.gid] : null;
+          let resumeBtnEl = null;
+          if (histItem) {
+            const completed =
+              this.history && typeof this.history.isCompleted === 'function'
+                ? this.history.isCompleted(histItem)
+                : Boolean(histItem.pages > 0 && histItem.lastPage >= histItem.pages);
+            const targetPage = completed ? 1 : histItem.lastPage;
+            const baseUrl = item.url || histItem.url || '';
+            const resumeUrl = buildResumeUrl(baseUrl, targetPage);
+            const badgeText = completed
+              ? '✓ 已讀完 · 重讀'
+              : histItem.pages > 0
+                ? `▶ 續讀 ${histItem.lastPage}/${histItem.pages}`
+                : `▶ 續讀第 ${histItem.lastPage} 頁`;
+            const progressBadge = el('button', `fav-progress-badge${completed ? ' completed' : ''}`, badgeText);
+            progressBadge.type = 'button';
+            progressBadge.title = completed
+              ? '從第 1 頁重新開啟閱讀器'
+              : `從第 ${histItem.lastPage} 頁繼續閱讀`;
+            progressBadge.addEventListener('click', (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              navigateToResume(baseUrl, targetPage, e);
+            });
+            coverLink.appendChild(progressBadge);
+
+            resumeBtnEl = el(
+              'a',
+              'fav-btn primary fav-resume-btn',
+              completed ? '↻ 重讀' : `▶ P.${histItem.lastPage}`
+            );
+            resumeBtnEl.href = resumeUrl;
+            resumeBtnEl.draggable = false;
+            resumeBtnEl.title = completed
+              ? '從第 1 頁重新開啟閱讀器'
+              : `從第 ${histItem.lastPage} 頁繼續閱讀`;
+            resumeBtnEl.addEventListener('click', (e) => {
+              e.stopPropagation();
+            });
+          }
+
           if (item.pages > 0) {
             coverLink.appendChild(el('span', 'fav-pages-badge', `${item.pages}P`));
           }
@@ -2386,7 +2463,11 @@
             this.selectedGids.delete(item.gid);
             showToast('已從收藏移除');
           });
-          actions.append(btnCat, btnDel);
+          if (resumeBtnEl) {
+            actions.append(resumeBtnEl, btnCat, btnDel);
+          } else {
+            actions.append(btnCat, btnDel);
+          }
           if (this.libraryState.selectionMode) {
             const openTabLink = el('a', 'fav-btn open-tab', '↗');
             openTabLink.href = item.url || '#';
@@ -2517,12 +2598,23 @@
           }
 
           const completed = this.history.isCompleted(item);
+          const targetPage = completed ? 1 : item.lastPage;
+          const resumeUrl = buildResumeUrl(item.url, targetPage);
           const progressText = completed
-            ? '✓ 已讀完'
+            ? '✓ 已讀完 · 重讀'
             : item.pages > 0
-              ? `第 ${item.lastPage} / ${item.pages} 頁`
-              : `第 ${item.lastPage} 頁`;
-          const progressBadge = el('span', `fav-progress-badge${completed ? ' completed' : ''}`, progressText);
+              ? `▶ 續讀 ${item.lastPage}/${item.pages}`
+              : `▶ 續讀第 ${item.lastPage} 頁`;
+          const progressBadge = el('button', `fav-progress-badge${completed ? ' completed' : ''}`, progressText);
+          progressBadge.type = 'button';
+          progressBadge.title = completed
+            ? '從第 1 頁重新開啟閱讀器'
+            : `從第 ${item.lastPage} 頁繼續閱讀`;
+          progressBadge.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            navigateToResume(item.url, targetPage, e);
+          });
           coverLink.appendChild(progressBadge);
 
           const body = el('div', 'fav-card-body');
@@ -2557,6 +2649,19 @@
           }
 
           const actions = el('div', 'fav-card-actions');
+          const btnResume = el(
+            'a',
+            'fav-btn primary fav-resume-btn',
+            completed ? '↻ 重讀' : `▶ 續讀 P.${item.lastPage}`
+          );
+          btnResume.href = resumeUrl;
+          btnResume.draggable = false;
+          btnResume.title = completed
+            ? '從第 1 頁重新開啟閱讀器'
+            : `從第 ${item.lastPage} 頁繼續閱讀`;
+          btnResume.addEventListener('click', (e) => {
+            e.stopPropagation();
+          });
           const isFav = Boolean(data.items[item.gid]);
           const btnFav = el('button', `fav-btn${isFav ? ' fav-active' : ''}`, isFav ? '♥ 已收藏' : '♡ 收藏');
           btnFav.type = 'button';
@@ -2576,7 +2681,7 @@
             await this.history.removeEntry(item.gid);
             showToast('已從閱讀歷史移除');
           });
-          actions.append(btnFav, btnDel);
+          actions.append(btnResume, btnFav, btnDel);
 
           body.appendChild(actions);
           card.append(coverLink, body);

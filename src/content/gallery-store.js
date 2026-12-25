@@ -298,6 +298,80 @@
       return segments;
     }
 
+    expandContiguousWindow(startGp, endGp) {
+      const maxGp = this.totalGalleryPages > 0 ? Math.max(0, this.totalGalleryPages - 1) : Infinity;
+      let s = Math.max(0, Math.floor(Number(startGp) || 0));
+      let e = Math.max(s, Math.floor(Number(endGp) || s));
+      if (Number.isFinite(maxGp)) {
+        s = Math.min(s, maxGp);
+        e = Math.min(e, maxGp);
+      }
+
+      while (s > 0 && this.loadedGalleryPages.has(s - 1)) {
+        s--;
+      }
+      while (e + 1 < this.totalGalleryPages && this.loadedGalleryPages.has(e + 1)) {
+        e++;
+      }
+
+      const startComicPage = s * this.itemsPerPage + 1;
+      const rawEnd = (e + 1) * this.itemsPerPage;
+      const endComicPage = this.totalImages > 0 ? Math.min(this.totalImages, rawEnd) : rawEnd;
+      return {
+        startGalleryPage: s,
+        endGalleryPage: e,
+        startComicPage,
+        endComicPage,
+      };
+    }
+
+    getWindowSegments(startGp, endGp) {
+      const maxGp = this.totalGalleryPages > 0 ? Math.max(0, this.totalGalleryPages - 1) : 0;
+      const s = Math.min(maxGp, Math.max(0, Math.floor(Number(startGp) || 0)));
+      const e = Math.min(maxGp, Math.max(s, Math.floor(Number(endGp) || s)));
+
+      const segments = [];
+      if (s > 0) {
+        segments.push({
+          kind: 'gap',
+          position: 'leading',
+          targetGalleryPage: s - 1,
+          startGalleryPage: 0,
+          endGalleryPage: s - 1,
+          startComicPage: 1,
+          endComicPage: s * this.itemsPerPage,
+        });
+      }
+
+      const chunkStartComic = s * this.itemsPerPage + 1;
+      const chunkRawEnd = (e + 1) * this.itemsPerPage;
+      const chunkEndComic = this.totalImages > 0 ? Math.min(this.totalImages, chunkRawEnd) : chunkRawEnd;
+      segments.push({
+        kind: 'chunk',
+        startGalleryPage: s,
+        endGalleryPage: e,
+        startComicPage: chunkStartComic,
+        endComicPage: chunkEndComic,
+      });
+
+      if (e < this.totalGalleryPages - 1) {
+        const trailingRawEnd = this.totalGalleryPages * this.itemsPerPage;
+        const trailingEndComic =
+          this.totalImages > 0 ? Math.min(this.totalImages, trailingRawEnd) : trailingRawEnd;
+        segments.push({
+          kind: 'gap',
+          position: 'trailing',
+          targetGalleryPage: e + 1,
+          startGalleryPage: e + 1,
+          endGalleryPage: this.totalGalleryPages - 1,
+          startComicPage: (e + 1) * this.itemsPerPage + 1,
+          endComicPage: trailingEndComic,
+        });
+      }
+
+      return segments;
+    }
+
     getLoadedComicPages() {
       const pages = [];
       const sortedGps = Array.from(this.loadedGalleryPages).sort((a, b) => a - b);

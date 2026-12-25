@@ -224,38 +224,61 @@
       }
     }
 
-    const openAtPage = async (pageNum) => {
-      if (activeReader) return;
-      const target = Math.max(1, Math.min(parsed.totalImages || pageNum, pageNum));
-      lastReadPage = target;
+    let isOpeningReader = false;
 
-      // Ensure only the single gallery page containing target is loaded (0 fetch if already loaded)
-      const targetGp = galleryStore.getGalleryPageForComicPage(target);
-      if (!galleryStore.isGalleryPageLoaded(targetGp)) {
-        try {
-          await galleryStore.ensureGalleryPage(targetGp);
-        } catch {
-          // Proceed and let ImageLoader retry/report
-        }
+    const getEffectiveProgress = () => {
+      const sp =
+        savedProgress && savedProgress.page >= 1
+          ? { page: savedProgress.page, total: savedProgress.total || 0, updatedAt: Number(savedProgress.updatedAt) || 0 }
+          : null;
+      const hiRaw = histData && histData.items ? histData.items[parsed.gid] : null;
+      const hi =
+        hiRaw && hiRaw.lastPage >= 1
+          ? { page: hiRaw.lastPage, total: hiRaw.pages || 0, updatedAt: Number(hiRaw.lastReadAt) || 0 }
+          : null;
+      if (sp && hi) {
+        return hi.updatedAt > sp.updatedAt ? hi : sp;
       }
+      return sp || hi || null;
+    };
 
-      const imageLoader = new ImageLoader({
-        galleryStore,
-        totalImages: galleryStore.totalImages,
-        parser: Parser,
-      });
+    const openAtPage = async (pageNum) => {
+      if (activeReader || isOpeningReader) return;
+      isOpeningReader = true;
+      try {
+        const target = Math.max(1, Math.min(parsed.totalImages || pageNum, pageNum));
+        lastReadPage = target;
 
-      launchReader({
-        galleryStore,
-        imageLoader,
-        initialPage: target,
-        galleryMeta,
-        onAfterClose: async (closedPage) => {
-          lastReadPage = closedPage || lastReadPage;
-          savedProgress = await Storage.getGalleryProgress(parsed.gid);
-          renderGalleryBar();
-        },
-      });
+        // Ensure only the single gallery page containing target is loaded (0 fetch if already loaded)
+        const targetGp = galleryStore.getGalleryPageForComicPage(target);
+        if (!galleryStore.isGalleryPageLoaded(targetGp)) {
+          try {
+            await galleryStore.ensureGalleryPage(targetGp);
+          } catch {
+            // Proceed and let ImageLoader retry/report
+          }
+        }
+
+        const imageLoader = new ImageLoader({
+          galleryStore,
+          totalImages: galleryStore.totalImages,
+          parser: Parser,
+        });
+
+        launchReader({
+          galleryStore,
+          imageLoader,
+          initialPage: target,
+          galleryMeta,
+          onAfterClose: async (closedPage) => {
+            lastReadPage = closedPage || lastReadPage;
+            savedProgress = await Storage.getGalleryProgress(parsed.gid);
+            renderGalleryBar();
+          },
+        });
+      } finally {
+        isOpeningReader = false;
+      }
     };
 
     const renderGalleryBar = () => {
@@ -268,14 +291,20 @@
 
       const text = document.createElement('div');
       text.className = 'eh-rb-text';
+      const effectiveProgress = getEffectiveProgress();
       const hasValidProgress =
-        savedProgress &&
-        savedProgress.page >= 1 &&
-        (galleryStore.totalImages === 0 || savedProgress.page <= galleryStore.totalImages);
+        effectiveProgress &&
+        effectiveProgress.page >= 1 &&
+        (galleryStore.totalImages === 0 || effectiveProgress.page <= galleryStore.totalImages);
+      const isCompleted = Boolean(
+        hasValidProgress && galleryStore.totalImages > 0 && effectiveProgress.page >= galleryStore.totalImages
+      );
 
       if (hasValidProgress) {
-        const totalLabel = galleryStore.totalImages || savedProgress.total || '?';
-        text.textContent = `上次閱讀進度：第 ${savedProgress.page} / ${totalLabel} 頁`;
+        const totalLabel = galleryStore.totalImages || effectiveProgress.total || '?';
+        text.textContent = isCompleted
+          ? `上次閱讀進度：已讀完（共 ${totalLabel} 頁）`
+          : `上次閱讀進度：第 ${effectiveProgress.page} / ${totalLabel} 頁`;
       } else {
         text.textContent = 'EH Continuous Reader';
       }
@@ -338,19 +367,37 @@
         actions.appendChild(btnHistory);
       }
 
-      if (hasValidProgress) {
+      if (hasValidProgress && isCompleted) {
+        const btnReread = document.createElement('button');
+        btnReread.className = 'eh-rb-btn';
+        btnReread.textContent = '📖 從第 1 頁重讀';
+        btnReread.addEventListener('click', () => openAtPage(1));
+        actions.appendChild(btnReread);
+
+        const btnLast = document.createElement('button');
+        btnLast.className = 'eh-rb-btn secondary';
+        btnLast.textContent = `跳至最後一頁 (${effectiveProgress.page})`;
+        btnLast.addEventListener('click', () => openAtPage(effectiveProgress.page));
+        actions.appendChild(btnLast);
+      } else if (hasValidProgress) {
         const btnContinue = document.createElement('button');
         btnContinue.className = 'eh-rb-btn';
-        btnContinue.textContent = `📖 繼續閱讀第 ${savedProgress.page} 頁`;
-        btnContinue.addEventListener('click', () => openAtPage(savedProgress.page));
+        btnContinue.textContent = `📖 繼續閱讀第 ${effectiveProgress.page} 頁`;
+        btnContinue.addEventListener('click', () => openAtPage(effectiveProgress.page));
         actions.appendChild(btnContinue);
-      }
 
-      const btnStart = document.createElement('button');
-      btnStart.className = hasValidProgress ? 'eh-rb-btn secondary' : 'eh-rb-btn';
-      btnStart.textContent = '從第 1 頁開啟閱讀器';
-      btnStart.addEventListener('click', () => openAtPage(1));
-      actions.appendChild(btnStart);
+        const btnStart = document.createElement('button');
+        btnStart.className = 'eh-rb-btn secondary';
+        btnStart.textContent = '從第 1 頁開啟閱讀器';
+        btnStart.addEventListener('click', () => openAtPage(1));
+        actions.appendChild(btnStart);
+      } else {
+        const btnStart = document.createElement('button');
+        btnStart.className = 'eh-rb-btn';
+        btnStart.textContent = '從第 1 頁開啟閱讀器';
+        btnStart.addEventListener('click', () => openAtPage(1));
+        actions.appendChild(btnStart);
+      }
 
       bar.append(text, actions);
 
@@ -361,6 +408,16 @@
     };
 
     renderGalleryBar();
+
+    const resumePage = Parser.parseResumePageFromHash(location.hash);
+    if (resumePage !== null) {
+      try {
+        history.replaceState(null, '', location.pathname + location.search);
+      } catch {
+        // ignore history error
+      }
+      openAtPage(resumePage);
+    }
 
     if (Favorites) {
       Favorites.onChange((nextFavData) => {

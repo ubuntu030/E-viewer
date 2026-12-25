@@ -233,21 +233,36 @@
   position: absolute;
   bottom: 7px;
   left: 7px;
+  z-index: 4;
   padding: 2px 7px;
   border-radius: 4px;
-  background: rgba(15, 18, 24, 0.86);
+  background: rgba(15, 18, 24, 0.88);
   border: 1px solid rgba(122, 162, 247, 0.55);
   color: #dbe8ff;
   font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  text-decoration: none;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease, color 0.12s ease;
+}
+.eh-read-badge:hover {
+  background: rgba(47, 67, 110, 0.96);
+  border-color: #7aa2f7;
+  color: #ffffff;
+  transform: translateY(-1px);
 }
 .eh-read-badge.completed {
   background: rgba(20, 48, 45, 0.9);
   border-color: rgba(115, 218, 202, 0.7);
   color: #9ff0e4;
+}
+.eh-read-badge.completed:hover {
+  background: rgba(28, 70, 64, 0.96);
+  border-color: #73daca;
+  color: #e2fff9;
 }
 
 /* Favorite button cluster */
@@ -1211,6 +1226,7 @@
     _createCard(item) {
       const card = el('div', `eh-card${this.isLightTheme ? ' light' : ''}`);
       card.dataset.gid = item.gid;
+      card.dataset.url = item.url || '';
 
       const coverBox = el('div', 'eh-cover-box');
       const coverLink = el('a', 'eh-cover-link');
@@ -1379,15 +1395,32 @@
       const completed = this.history && typeof this.history.isCompleted === 'function'
         ? this.history.isCompleted(histItem)
         : Boolean(histItem.pages > 0 && histItem.lastPage >= histItem.pages);
+      const targetPage = completed ? 1 : histItem.lastPage;
+      const baseUrl = card.dataset.url || histItem.url || '';
+      const resumeUrl =
+        this.parser && typeof this.parser.buildResumeGalleryUrl === 'function'
+          ? this.parser.buildResumeGalleryUrl(baseUrl, targetPage)
+          : baseUrl
+            ? `${baseUrl.replace(/#.*$/, '')}#eh-resume=${Math.max(1, Math.floor(Number(targetPage) || 1))}`
+            : '#';
       const label = completed
-        ? '✓ 已讀完'
+        ? '✓ 已讀完 · 重讀'
         : histItem.pages > 0
-          ? `已看 ${histItem.lastPage}/${histItem.pages}`
-          : `已看第 ${histItem.lastPage} 頁`;
-      const badge = existing || el('span', 'eh-read-badge', '');
+          ? `▶ 續讀 ${histItem.lastPage}/${histItem.pages}`
+          : `▶ 續讀第 ${histItem.lastPage} 頁`;
+      const badge = existing || el('a', 'eh-read-badge', '');
       badge.className = `eh-read-badge${completed ? ' completed' : ''}`;
+      badge.href = resumeUrl;
       badge.textContent = label;
-      if (!existing) coverBox.appendChild(badge);
+      badge.title = completed
+        ? '點擊從第 1 頁重新開啟閱讀器'
+        : `點擊直接從第 ${histItem.lastPage} 頁繼續閱讀`;
+      if (!existing) {
+        badge.addEventListener('click', (e) => {
+          e.stopPropagation();
+        });
+        coverBox.appendChild(badge);
+      }
     }
 
     _syncAllHistoryStates() {

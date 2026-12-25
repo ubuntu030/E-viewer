@@ -513,3 +513,33 @@ test('HomeUI exports 2-page prefetch constants and early trigger boundary helper
     false
   );
 });
+
+test('Parser buildResumeGalleryUrl and parseResumePageFromHash handle valid and edge cases', () => {
+  assert.equal(
+    Parser.buildResumeGalleryUrl('https://exhentai.org/g/4416187/825c7e8c99/', 45),
+    'https://exhentai.org/g/4416187/825c7e8c99/#eh-resume=45'
+  );
+  assert.equal(
+    Parser.buildResumeGalleryUrl('https://exhentai.org/g/4416187/825c7e8c99/#old-hash', 12.9),
+    'https://exhentai.org/g/4416187/825c7e8c99/#eh-resume=12'
+  );
+  assert.equal(
+    Parser.buildResumeGalleryUrl('https://exhentai.org/g/4416187/825c7e8c99/', 0),
+    'https://exhentai.org/g/4416187/825c7e8c99/#eh-resume=1'
+  );
+  assert.equal(
+    Parser.buildResumeGalleryUrl('https://exhentai.org/g/4416187/825c7e8c99/', 'bad'),
+    'https://exhentai.org/g/4416187/825c7e8c99/#eh-resume=1'
+  );
+  assert.equal(Parser.buildResumeGalleryUrl('', 5), '#');
+
+  assert.equal(Parser.parseResumePageFromHash('#eh-resume=45'), 45);
+  assert.equal(Parser.parseResumePageFromHash('eh-resume=12'), 12);
+  assert.equal(Parser.parseResumePageFromHash('#foo=1&EH-RESUME=7&bar=2'), 7);
+  assert.equal(Parser.parseResumePageFromHash('#eh-resume=0'), null);
+  assert.equal(Parser.parseResumePageFromHash('#eh-resume=-3'), null);
+  assert.equal(Parser.parseResumePageFromHash('#eh-resume=abc'), null);
+  assert.equal(Parser.parseResumePageFromHash('#other=10'), null);
+  assert.equal(Parser.parseResumePageFromHash(''), null);
+  assert.equal(Parser.parseResumePageFromHash(null), null);
+});

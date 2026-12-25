@@ -642,6 +642,24 @@
     return u.href;
   }
 
+  function parseResumePageFromHash(hashStr) {
+    if (!hashStr || typeof hashStr !== 'string') return null;
+    const raw = hashStr.trim().replace(/^#/, '');
+    const m = raw.match(/(?:^|&)eh-resume=(\d+)(?:&|$)/i);
+    if (!m) return null;
+    const page = parseInt(m[1], 10);
+    if (!Number.isFinite(page) || page < 1) return null;
+    return page;
+  }
+
+  function buildResumeGalleryUrl(galleryUrl, page) {
+    if (!galleryUrl || typeof galleryUrl !== 'string') return '#';
+    const n = Math.floor(Number(page));
+    const cleanPage = Number.isFinite(n) && n >= 1 ? n : 1;
+    const base = galleryUrl.replace(/#.*$/, '');
+    return `${base}#eh-resume=${cleanPage}`;
+  }
+
   const ParserAPI = {
     parseGalleryUrl,
     parseImagePageUrl,
@@ -657,6 +675,8 @@
     parseListDocument,
     parseHtmlString,
     appendNlParam,
+    parseResumePageFromHash,
+    buildResumeGalleryUrl,
   };
 
   root.EHReader = root.EHReader || {};

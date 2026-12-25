@@ -48,15 +48,88 @@
       this.unsubLoader = null;
       this.unsubFav = null;
       this.sidebarObserver = null;
+      this.stripGapObserver = null;
       this.resizeObserver = null;
+      this.leadingGapCard = null;
+      this.trailingGapCard = null;
 
       this.scrollRaf = 0;
       this.progressTimer = 0;
       this.toastTimer = 0;
-      this.boundaryCheckLock = false;
       this.isSidebarHovered = false;
       this.pendingScrollToPage = this.initialPage;
       this.lastAnchorPreserve = false;
+
+      const initGp = this.galleryStore.getGalleryPageForComicPage(this.initialPage);
+      this.visibleWindow = this.galleryStore.expandContiguousWindow(initGp, initGp);
+    }
+
+    static computeBidirectionalBoundaryTargets({
+      pageNum,
+      windowStartGp,
+      windowEndGp,
+      itemsPerPage,
+      totalImages,
+      totalGalleryPages,
+      threshold = AUTO_BOUNDARY_THRESHOLD,
+      pausedFor509 = false,
+    }) {
+      if (pausedFor509) {
+        return { prevGp: null, nextGp: null };
+      }
+      const ipp = Math.max(1, Math.floor(Number(itemsPerPage) || 20));
+      const totalGp = Math.max(1, Math.floor(Number(totalGalleryPages) || 1));
+      const startGp = Math.max(0, Math.min(totalGp - 1, Math.floor(Number(windowStartGp) || 0)));
+      const endGp = Math.max(startGp, Math.min(totalGp - 1, Math.floor(Number(windowEndGp) || startGp)));
+      const totalImg = Math.max(0, Math.floor(Number(totalImages) || 0));
+      const p = Math.max(1, Math.floor(Number(pageNum) || 1));
+      const th = Math.max(0, Math.floor(Number(threshold) || 0));
+
+      const winStartPage = startGp * ipp + 1;
+      const rawEnd = (endGp + 1) * ipp;
+      const winEndPage = totalImg > 0 ? Math.min(totalImg, rawEnd) : rawEnd;
+
+      const prevGp = p - winStartPage <= th && startGp - 1 >= 0 ? startGp - 1 : null;
+      const nextGp = winEndPage - p <= th && endGp + 1 < totalGp ? endGp + 1 : null;
+      return { prevGp, nextGp };
+    }
+
+    _syncVisibleWindowForPage(pageNum, { resetIfDisjoint = false } = {}) {
+      const gp = this.galleryStore.getGalleryPageForComicPage(pageNum);
+      if (
+        resetIfDisjoint ||
+        !this.visibleWindow ||
+        gp < this.visibleWindow.startGalleryPage ||
+        gp > this.visibleWindow.endGalleryPage
+      ) {
+        this.visibleWindow = this.galleryStore.expandContiguousWindow(gp, gp);
+      } else {
+        this.visibleWindow = this.galleryStore.expandContiguousWindow(
+          this.visibleWindow.startGalleryPage,
+          this.visibleWindow.endGalleryPage
+        );
+      }
+      return this.visibleWindow;
+    }
+
+    _canAutoLoadGalleryPages() {
+      return !this.destroyed && !(this.imageLoader && this.imageLoader.pausedFor509);
+    }
+
+    _requestGalleryPage(gp, { manual = false } = {}) {
+      if (this.destroyed) return;
+      const idx = Math.floor(Number(gp));
+      if (!Number.isFinite(idx) || idx < 0 || idx >= this.galleryStore.totalGalleryPages) return;
+      if (!manual && !this._canAutoLoadGalleryPages()) return;
+
+      if (this.galleryStore.isGalleryPageLoaded(idx)) {
+        this._syncVisibleWindowForPage(this.currentPage);
+        this.renderSidebar();
+        this.renderStrip({ preserveAnchor: true });
+        return;
+      }
+      if (this.galleryStore.isGalleryPageLoading(idx)) return;
+      this.galleryStore.ensureGalleryPage(idx).catch(() => {});
     }
 
     mount() {
@@ -517,6 +590,7 @@
       // 509 Resume
       this.els.btnResume509.addEventListener('click', () => {
         this.imageLoader.resumeAfter509();
+        this._checkChunkBoundaryAutoLoad(this.currentPage);
         this._showToast('已恢復背景預載');
       });
 
@@ -824,6 +898,7 @@
           return;
         }
         if (this.destroyed) return;
+        this._syncVisibleWindowForPage(target, { resetIfDisjoint: true });
         this.renderSidebar();
         this.renderStrip({ preserveAnchor: false });
         this._updateAllSlotSizes();
@@ -904,6 +979,7 @@
       if (this.unsubLoader) this.unsubLoader();
       if (this.unsubFav) this.unsubFav();
       if (this.sidebarObserver) this.sidebarObserver.disconnect();
+      if (this.stripGapObserver) this.stripGapObserver.disconnect();
       if (this.resizeObserver) this.resizeObserver.disconnect();
       if (this._onKeyDownBound) window.removeEventListener('keydown', this._onKeyDownBound, true);
       if (this._onWindowResizeBound) window.removeEventListener('resize', this._onWindowResizeBound);
@@ -925,12 +1001,26 @@
         this.els.pageTotal.textContent = `/ ${this.galleryStore.totalImages || '?'}`;
         this.els.pageInput.max = String(this.galleryStore.totalImages || 99999);
         this.els.sbTitle.textContent = this.galleryStore.title || '縮圖目錄';
+        const curGp = this.galleryStore.getGalleryPageForComicPage(this.currentPage);
+        if (
+          curGp < this.visibleWindow.startGalleryPage ||
+          curGp > this.visibleWindow.endGalleryPage
+        ) {
+          this.visibleWindow = this.galleryStore.expandContiguousWindow(curGp, curGp);
+        } else {
+          this.visibleWindow = this.galleryStore.expandContiguousWindow(
+            this.visibleWindow.startGalleryPage,
+            this.visibleWindow.endGalleryPage
+          );
+        }
         this.renderSidebar();
-        this.renderStrip({ preserveAnchor: true });
-        this._updateAllSlotSizes();
+        this.renderStrip({ preserveAnchor: !this.pendingScrollToPage });
         if (this.pendingScrollToPage) {
           this._scrollToPageInstant(this.pendingScrollToPage);
         }
+      } else if (ev.type === 'gallery-page-loading') {
+        this.renderSidebar();
+        this.renderStrip({ preserveAnchor: true });
       } else if (ev.type === 'gallery-page-error') {
         this._showToast(`分頁 ${ev.galleryPage + 1} 載入失敗，請重試`);
         this.renderSidebar();
@@ -954,31 +1044,31 @@
       const scrollEl = this.els.sbScroll;
       const prevScrollTop = scrollEl.scrollTop;
       const anchorThumb = this.thumbCards.get(this.currentPage);
-      const oldAnchorTop = anchorThumb ? anchorThumb.getBoundingClientRect().top : null;
+      const oldAnchorTop = anchorThumb && anchorThumb.isConnected ? anchorThumb.getBoundingClientRect().top : null;
 
       if (this.sidebarObserver) {
         this.sidebarObserver.disconnect();
         this.sidebarObserver = null;
       }
 
-      scrollEl.textContent = '';
-      this.thumbCards.clear();
-
-      const ranges = this.galleryStore.getLoadedRanges();
+      const win = this.visibleWindow;
+      const segments = this.galleryStore.getWindowSegments(win.startGalleryPage, win.endGalleryPage);
       const total = this.galleryStore.totalImages || 0;
-      const loadedCount = this.galleryStore.getLoadedComicPages().length;
-      this.els.sbMeta.textContent = `${loadedCount}/${total || '?'}`;
+      this.els.sbMeta.textContent =
+        win.startComicPage > 1
+          ? `${win.startComicPage}–${win.endComicPage}/${total || '?'}`
+          : `${win.endComicPage}/${total || '?'}`;
 
+      const desiredNodes = [];
+      const keptPages = new Set();
       let topSentinel = null;
       let bottomSentinel = null;
 
-      for (let i = 0; i < ranges.length; i++) {
-        const seg = ranges[i];
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
         if (seg.kind === 'gap') {
-          const isLeading = i === 0;
-          const isTrailing = i === ranges.length - 1;
-          // Load 1 page adjacent to loaded chunk: highest index for leading gap, lowest for trailing gap
-          const targetGp = isLeading ? seg.endGalleryPage : seg.startGalleryPage;
+          const isLeading = seg.position === 'leading';
+          const targetGp = seg.targetGalleryPage;
           const isLoading = this.galleryStore.isGalleryPageLoading(targetGp);
           const btn = el(
             'button',
@@ -987,26 +1077,52 @@
               ? `載入第 ${targetGp + 1} 批縮圖中…`
               : isLeading
                 ? `↑ 載入上一批 (${seg.startComicPage}-${seg.endComicPage})`
-                : isTrailing
-                  ? `↓ 載入下一批 (${seg.startComicPage}-${seg.endComicPage})`
-                  : `載入 ${seg.startComicPage}-${seg.endComicPage} 頁`
+                : `↓ 載入下一批 (${seg.startComicPage}-${seg.endComicPage})`
           );
           btn.disabled = isLoading;
+          btn.dataset.targetGp = String(targetGp);
           btn.addEventListener('click', () => {
             btn.disabled = true;
             btn.textContent = '載入中…';
-            this.galleryStore.ensureGalleryPage(targetGp).catch(() => {});
+            this._requestGalleryPage(targetGp, { manual: true });
           });
-          scrollEl.appendChild(btn);
+          desiredNodes.push(btn);
 
           if (isLeading) topSentinel = { el: btn, targetGp };
-          if (isTrailing) bottomSentinel = { el: btn, targetGp };
+          else bottomSentinel = { el: btn, targetGp };
         } else {
           for (let p = seg.startComicPage; p <= seg.endComicPage; p++) {
-            const card = this._createThumbCard(p);
-            scrollEl.appendChild(card);
-            this.thumbCards.set(p, card);
+            keptPages.add(p);
+            let card = this.thumbCards.get(p);
+            if (!card) {
+              card = this._createThumbCard(p);
+              this.thumbCards.set(p, card);
+            }
+            desiredNodes.push(card);
           }
+        }
+      }
+
+      for (const [pageNum, card] of this.thumbCards.entries()) {
+        if (!keptPages.has(pageNum)) {
+          if (card.parentNode === scrollEl) scrollEl.removeChild(card);
+          this.thumbCards.delete(pageNum);
+        }
+      }
+
+      const desiredSet = new Set(desiredNodes);
+      for (const child of Array.from(scrollEl.children)) {
+        if (!desiredSet.has(child)) {
+          scrollEl.removeChild(child);
+        }
+      }
+
+      let cursor = scrollEl.firstChild;
+      for (const node of desiredNodes) {
+        if (cursor === node) {
+          cursor = cursor.nextSibling;
+        } else {
+          scrollEl.insertBefore(node, cursor);
         }
       }
 
@@ -1014,8 +1130,11 @@
 
       // Restore scroll position so prepending thumbnails doesn't jump
       if (oldAnchorTop !== null && this.thumbCards.has(this.currentPage)) {
-        const newAnchorTop = this.thumbCards.get(this.currentPage).getBoundingClientRect().top;
-        scrollEl.scrollTop = prevScrollTop + (newAnchorTop - oldAnchorTop);
+        const nextAnchor = this.thumbCards.get(this.currentPage);
+        if (nextAnchor && nextAnchor.isConnected) {
+          const newAnchorTop = nextAnchor.getBoundingClientRect().top;
+          scrollEl.scrollTop = prevScrollTop + (newAnchorTop - oldAnchorTop);
+        }
       } else {
         scrollEl.scrollTop = prevScrollTop;
       }
@@ -1024,25 +1143,17 @@
       if (typeof IntersectionObserver !== 'undefined' && (topSentinel || bottomSentinel)) {
         this.sidebarObserver = new IntersectionObserver(
           (entries) => {
-            if (this.destroyed || this.settings.sidebarCollapsed) return;
+            if (this.settings.sidebarCollapsed || !this._canAutoLoadGalleryPages()) return;
             for (const entry of entries) {
               if (!entry.isIntersecting) continue;
               const gp = Number(entry.target.dataset.targetGp);
-              if (Number.isFinite(gp) && !this.galleryStore.isGalleryPageLoaded(gp) && !this.galleryStore.isGalleryPageLoading(gp)) {
-                this.galleryStore.ensureGalleryPage(gp).catch(() => {});
-              }
+              this._requestGalleryPage(gp, { manual: false });
             }
           },
           { root: scrollEl, rootMargin: '120px 0px' }
         );
-        if (topSentinel) {
-          topSentinel.el.dataset.targetGp = String(topSentinel.targetGp);
-          this.sidebarObserver.observe(topSentinel.el);
-        }
-        if (bottomSentinel) {
-          bottomSentinel.el.dataset.targetGp = String(bottomSentinel.targetGp);
-          this.sidebarObserver.observe(bottomSentinel.el);
-        }
+        if (topSentinel) this.sidebarObserver.observe(topSentinel.el);
+        if (bottomSentinel) this.sidebarObserver.observe(bottomSentinel.el);
       }
     }
 
@@ -1129,52 +1240,114 @@
     }
 
     // === Strip Rendering & Anchor Preservation ===
+    _captureAnchorPos(pageNum = this.currentPage) {
+      const slot = this.pageSlots.get(pageNum);
+      if (!slot || !slot.isConnected) return null;
+      const isHoriz = this.settings.readingMode === 'horizontal';
+      const rect = slot.getBoundingClientRect();
+      return {
+        slot,
+        isHoriz,
+        pos: isHoriz ? rect.left : rect.top,
+      };
+    }
+
+    _restoreAnchorPos(anchor) {
+      if (!anchor || !anchor.slot || !anchor.slot.isConnected) return;
+      const rect = anchor.slot.getBoundingClientRect();
+      const newPos = anchor.isHoriz ? rect.left : rect.top;
+      const delta = newPos - anchor.pos;
+      if (Math.abs(delta) > 0.5) {
+        if (anchor.isHoriz) {
+          this.els.viewport.scrollLeft += delta;
+        } else {
+          this.els.viewport.scrollTop += delta;
+        }
+      }
+    }
+
     renderStrip({ preserveAnchor = true } = {}) {
       if (this.destroyed) return;
       const strip = this.els.strip;
-      const viewport = this.els.viewport;
+      const anchor = preserveAnchor ? this._captureAnchorPos(this.currentPage) : null;
 
-      const isHoriz = this.settings.readingMode === 'horizontal';
-      const anchorSlot = preserveAnchor ? this.pageSlots.get(this.currentPage) : null;
-      const oldAnchorPos = anchorSlot
-        ? isHoriz
-          ? anchorSlot.getBoundingClientRect().left
-          : anchorSlot.getBoundingClientRect().top
-        : null;
+      if (this.stripGapObserver) {
+        this.stripGapObserver.disconnect();
+        this.stripGapObserver = null;
+      }
 
-      strip.textContent = '';
-      this.pageSlots.clear();
+      this.leadingGapCard = null;
+      this.trailingGapCard = null;
 
-      const ranges = this.galleryStore.getLoadedRanges();
-      for (let i = 0; i < ranges.length; i++) {
-        const seg = ranges[i];
+      const win = this.visibleWindow;
+      const segments = this.galleryStore.getWindowSegments(win.startGalleryPage, win.endGalleryPage);
+      const desiredNodes = [];
+      const keptPages = new Set();
+
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
         if (seg.kind === 'gap') {
-          const isLeading = i === 0;
-          const targetGp = isLeading ? seg.endGalleryPage : seg.startGalleryPage;
+          const isLeading = seg.position === 'leading';
+          const targetGp = seg.targetGalleryPage;
           const gapCard = this._createGapCard(seg, targetGp, isLeading);
-          strip.appendChild(gapCard);
+          gapCard.dataset.targetGp = String(targetGp);
+          desiredNodes.push(gapCard);
+          if (isLeading) this.leadingGapCard = gapCard;
+          else this.trailingGapCard = gapCard;
         } else {
           for (let p = seg.startComicPage; p <= seg.endComicPage; p++) {
-            const slot = this._createPageSlot(p);
-            strip.appendChild(slot);
-            this.pageSlots.set(p, slot);
+            keptPages.add(p);
+            let slot = this.pageSlots.get(p);
+            if (!slot) {
+              slot = this._createPageSlot(p);
+              this.pageSlots.set(p, slot);
+              this._sizeSlot(slot, p);
+            }
+            desiredNodes.push(slot);
           }
         }
       }
 
-      this._applyStripOrders();
-      this._updateAllSlotSizes();
-
-      if (preserveAnchor && oldAnchorPos !== null && this.pageSlots.has(this.currentPage)) {
-        const newAnchorSlot = this.pageSlots.get(this.currentPage);
-        const newAnchorPos = isHoriz
-          ? newAnchorSlot.getBoundingClientRect().left
-          : newAnchorSlot.getBoundingClientRect().top;
-        if (isHoriz) {
-          viewport.scrollLeft += newAnchorPos - oldAnchorPos;
-        } else {
-          viewport.scrollTop += newAnchorPos - oldAnchorPos;
+      for (const [pageNum, slot] of this.pageSlots.entries()) {
+        if (!keptPages.has(pageNum)) {
+          if (slot.parentNode === strip) strip.removeChild(slot);
+          this.pageSlots.delete(pageNum);
         }
+      }
+
+      const desiredSet = new Set(desiredNodes);
+      for (const child of Array.from(strip.children)) {
+        if (!desiredSet.has(child)) {
+          strip.removeChild(child);
+        }
+      }
+
+      let cursor = strip.firstChild;
+      for (const node of desiredNodes) {
+        if (cursor === node) {
+          cursor = cursor.nextSibling;
+        } else {
+          strip.insertBefore(node, cursor);
+        }
+      }
+
+      this._applyStripOrders();
+      this._restoreAnchorPos(anchor);
+
+      if (typeof IntersectionObserver !== 'undefined' && (this.leadingGapCard || this.trailingGapCard)) {
+        this.stripGapObserver = new IntersectionObserver(
+          (entries) => {
+            if (!this._canAutoLoadGalleryPages()) return;
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const gp = Number(entry.target.dataset.targetGp);
+              this._requestGalleryPage(gp, { manual: false });
+            }
+          },
+          { root: this.els.viewport, rootMargin: '300px' }
+        );
+        if (this.leadingGapCard) this.stripGapObserver.observe(this.leadingGapCard);
+        if (this.trailingGapCard) this.stripGapObserver.observe(this.trailingGapCard);
       }
     }
 
@@ -1202,19 +1375,29 @@
       // Place gap cleanly adjacent to its comic page range even in RTL order mode
       card.dataset.orderPage = String(isLeading ? seg.endComicPage : seg.startComicPage);
 
-      const title = el('div', 'eh-gap-title', `未載入：第 ${seg.startComicPage} – ${seg.endComicPage} 頁`);
-      const sub = el('div', 'eh-gap-sub', '為避免觸發流量限制，僅在需要時逐批載入');
+      const title = el(
+        'div',
+        'eh-gap-title',
+        isLeading
+          ? `↑ 前面未載入：第 ${seg.startComicPage} – ${seg.endComicPage} 頁`
+          : `↓ 後面未載入：第 ${seg.startComicPage} – ${seg.endComicPage} 頁`
+      );
+      const sub = el('div', 'eh-gap-sub', '捲動接近時自動載入緊鄰 1 批；509 限流時暫停並可手動點擊');
       const isLoading = this.galleryStore.isGalleryPageLoading(targetGp);
       const btn = el(
         'button',
         'eh-retry-btn',
-        isLoading ? '載入中…' : `載入第 ${targetGp + 1} 批縮圖與頁面`
+        isLoading
+          ? '載入中…'
+          : isLeading
+            ? `↑ 載入上一批 (第 ${targetGp + 1} 批)`
+            : `↓ 載入下一批 (第 ${targetGp + 1} 批)`
       );
       btn.disabled = isLoading;
       btn.addEventListener('click', () => {
         btn.disabled = true;
         btn.textContent = '載入中…';
-        this.galleryStore.ensureGalleryPage(targetGp).catch(() => {});
+        this._requestGalleryPage(targetGp, { manual: true });
       });
 
       card.append(title, sub, btn);
@@ -1233,8 +1416,10 @@
     _updateSingleSlot(pageNum, state) {
       const slot = this.pageSlots.get(pageNum);
       if (!slot) return;
+      const anchor = pageNum !== this.currentPage ? this._captureAnchorPos(this.currentPage) : null;
       this._renderSlotContent(slot, pageNum, state);
       this._sizeSlot(slot, pageNum, state);
+      this._restoreAnchorPos(anchor);
     }
 
     _renderSlotContent(slot, pageNum, state) {
@@ -1252,11 +1437,13 @@
           if (img.naturalWidth && img.naturalHeight) {
             const st = this.imageLoader.getState(pageNum);
             if (!st.naturalWidth || !st.naturalHeight) {
+              const anchor = pageNum !== this.currentPage ? this._captureAnchorPos(this.currentPage) : null;
               this._sizeSlot(slot, pageNum, {
                 ...st,
                 naturalWidth: img.naturalWidth,
                 naturalHeight: img.naturalHeight,
               });
+              this._restoreAnchorPos(anchor);
             }
           }
         });
@@ -1442,37 +1629,23 @@
     }
 
     _checkChunkBoundaryAutoLoad(pageNum) {
-      if (this.destroyed || this.boundaryCheckLock) return;
-      const gp = this.galleryStore.getGalleryPageForComicPage(pageNum);
-      const range = this.galleryStore.getComicPageRangeForGalleryPage(gp);
+      if (!this._canAutoLoadGalleryPages()) return;
+      const targets = ReaderUI.computeBidirectionalBoundaryTargets({
+        pageNum,
+        windowStartGp: this.visibleWindow.startGalleryPage,
+        windowEndGp: this.visibleWindow.endGalleryPage,
+        itemsPerPage: this.galleryStore.itemsPerPage,
+        totalImages: this.galleryStore.totalImages,
+        totalGalleryPages: this.galleryStore.totalGalleryPages,
+        threshold: AUTO_BOUNDARY_THRESHOLD,
+        pausedFor509: Boolean(this.imageLoader && this.imageLoader.pausedFor509),
+      });
 
-      // Strictly 1 adjacent gallery page at a time when approaching chunk edge
-      if (
-        range.end - pageNum <= AUTO_BOUNDARY_THRESHOLD &&
-        gp + 1 < this.galleryStore.totalGalleryPages &&
-        !this.galleryStore.isGalleryPageLoaded(gp + 1) &&
-        !this.galleryStore.isGalleryPageLoading(gp + 1)
-      ) {
-        this.boundaryCheckLock = true;
-        this.galleryStore
-          .ensureGalleryPage(gp + 1)
-          .catch(() => {})
-          .finally(() => {
-            this.boundaryCheckLock = false;
-          });
-      } else if (
-        pageNum - range.start <= AUTO_BOUNDARY_THRESHOLD &&
-        gp - 1 >= 0 &&
-        !this.galleryStore.isGalleryPageLoaded(gp - 1) &&
-        !this.galleryStore.isGalleryPageLoading(gp - 1)
-      ) {
-        this.boundaryCheckLock = true;
-        this.galleryStore
-          .ensureGalleryPage(gp - 1)
-          .catch(() => {})
-          .finally(() => {
-            this.boundaryCheckLock = false;
-          });
+      if (targets.nextGp !== null) {
+        this._requestGalleryPage(targets.nextGp, { manual: false });
+      }
+      if (targets.prevGp !== null) {
+        this._requestGalleryPage(targets.prevGp, { manual: false });
       }
     }
   }

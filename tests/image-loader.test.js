@@ -367,3 +367,178 @@ test('ImageLoader pauses auto-preloading on 509.gif and allows manual retry reco
   assert.equal(loader.getState(1).status, 'loaded');
   assert.equal(loader.pausedFor509, false);
 });
+
+test('GalleryStore contiguous window keeps cached gp=0 hidden until backward load merges seamlessly', async () => {
+  const fetchCalls = [];
+  const makeGp = (idx) => ({
+    gid: '777',
+    token: 'deadbeef',
+    galleryUrl: 'https://exhentai.org/g/777/deadbeef/',
+    title: 'Long Comic',
+    currentGalleryPage: idx,
+    totalGalleryPages: 10,
+    itemsPerPage: 20,
+    totalImages: 200,
+    items: [{ page: idx * 20 + 1, url: `https://exhentai.org/s/k${idx}/777-${idx * 20 + 1}`, title: `Page ${idx * 20 + 1}`, thumb: null }],
+  });
+  const gpData = {};
+  for (let i = 0; i < 10; i++) gpData[i] = makeGp(i);
+
+  const store = new GalleryStore({
+    galleryUrl: 'https://exhentai.org/g/777/deadbeef/',
+    gid: '777',
+    totalImages: 200,
+    itemsPerPage: 20,
+    totalGalleryPages: 10,
+    parser: createMockParser(gpData, {}),
+    fetcher: async (url) => {
+      fetchCalls.push(url);
+      return url;
+    },
+  });
+
+  // gp=0 is already cached from /g/
+  store.seedFromParsedGallery(gpData[0]);
+  // User resumes at page 100 -> gp=4
+  await store.ensureGalleryPage(4);
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0], 'https://exhentai.org/g/777/deadbeef/?p=4');
+
+  // Window around gp=4 stays [4, 4] even though gp=0 is cached
+  let win = store.expandContiguousWindow(4, 4);
+  assert.deepEqual(win, { startGalleryPage: 4, endGalleryPage: 4, startComicPage: 81, endComicPage: 100 });
+  let segs = store.getWindowSegments(win.startGalleryPage, win.endGalleryPage);
+  assert.equal(segs.length, 3);
+  assert.deepEqual(segs[0], {
+    kind: 'gap',
+    position: 'leading',
+    targetGalleryPage: 3,
+    startGalleryPage: 0,
+    endGalleryPage: 3,
+    startComicPage: 1,
+    endComicPage: 80,
+  });
+  assert.deepEqual(segs[1], {
+    kind: 'chunk',
+    startGalleryPage: 4,
+    endGalleryPage: 4,
+    startComicPage: 81,
+    endComicPage: 100,
+  });
+  assert.deepEqual(segs[2], {
+    kind: 'gap',
+    position: 'trailing',
+    targetGalleryPage: 5,
+    startGalleryPage: 5,
+    endGalleryPage: 9,
+    startComicPage: 101,
+    endComicPage: 200,
+  });
+
+  // Load backward: gp=3 -> [3, 4], leading target=2
+  await store.ensureGalleryPage(3);
+  win = store.expandContiguousWindow(win.startGalleryPage, win.endGalleryPage);
+  assert.deepEqual(win, { startGalleryPage: 3, endGalleryPage: 4, startComicPage: 61, endComicPage: 100 });
+  segs = store.getWindowSegments(win.startGalleryPage, win.endGalleryPage);
+  assert.equal(segs[0].targetGalleryPage, 2);
+
+  // Load gp=2 then gp=1 -> merges cached gp=0 automatically with ZERO fetch for gp=0
+  await store.ensureGalleryPage(2);
+  await store.ensureGalleryPage(1);
+  win = store.expandContiguousWindow(win.startGalleryPage, win.endGalleryPage);
+  assert.deepEqual(win, { startGalleryPage: 0, endGalleryPage: 4, startComicPage: 1, endComicPage: 100 });
+  segs = store.getWindowSegments(win.startGalleryPage, win.endGalleryPage);
+  assert.equal(segs.length, 2);
+  assert.equal(segs[0].kind, 'chunk');
+  assert.equal(segs[1].kind, 'gap');
+  assert.equal(segs[1].position, 'trailing');
+  assert.equal(segs[1].targetGalleryPage, 5);
+  assert.equal(fetchCalls.includes('https://exhentai.org/g/777/deadbeef/'), false);
+  assert.equal(fetchCalls.includes('https://exhentai.org/g/777/deadbeef/?p=0'), false);
+
+  // Load forward: gp=5 -> [0, 5], trailing target=6
+  await store.ensureGalleryPage(5);
+  win = store.expandContiguousWindow(win.startGalleryPage, win.endGalleryPage);
+  assert.deepEqual(win, { startGalleryPage: 0, endGalleryPage: 5, startComicPage: 1, endComicPage: 120 });
+  segs = store.getWindowSegments(win.startGalleryPage, win.endGalleryPage);
+  assert.equal(segs[1].targetGalleryPage, 6);
+});
+
+test('ReaderUI.computeBidirectionalBoundaryTargets handles leading, trailing, simultaneous, and 509 pause', () => {
+  const ReaderUI = require('../src/content/reader-ui');
+
+  // Middle of [81..100]: no triggers
+  assert.deepEqual(
+    ReaderUI.computeBidirectionalBoundaryTargets({
+      pageNum: 90,
+      windowStartGp: 4,
+      windowEndGp: 4,
+      itemsPerPage: 20,
+      totalImages: 200,
+      totalGalleryPages: 10,
+      threshold: 4,
+      pausedFor509: false,
+    }),
+    { prevGp: null, nextGp: null }
+  );
+
+  // Near trailing edge (page 96 of 81..100)
+  assert.deepEqual(
+    ReaderUI.computeBidirectionalBoundaryTargets({
+      pageNum: 96,
+      windowStartGp: 4,
+      windowEndGp: 4,
+      itemsPerPage: 20,
+      totalImages: 200,
+      totalGalleryPages: 10,
+      threshold: 4,
+      pausedFor509: false,
+    }),
+    { prevGp: null, nextGp: 5 }
+  );
+
+  // Near leading edge (page 85 of 81..100)
+  assert.deepEqual(
+    ReaderUI.computeBidirectionalBoundaryTargets({
+      pageNum: 85,
+      windowStartGp: 4,
+      windowEndGp: 4,
+      itemsPerPage: 20,
+      totalImages: 200,
+      totalGalleryPages: 10,
+      threshold: 4,
+      pausedFor509: false,
+    }),
+    { prevGp: 3, nextGp: null }
+  );
+
+  // Short chunk where current page is within threshold of BOTH edges simultaneously
+  assert.deepEqual(
+    ReaderUI.computeBidirectionalBoundaryTargets({
+      pageNum: 12,
+      windowStartGp: 2,
+      windowEndGp: 2,
+      itemsPerPage: 5,
+      totalImages: 30,
+      totalGalleryPages: 6,
+      threshold: 4,
+      pausedFor509: false,
+    }),
+    { prevGp: 1, nextGp: 3 }
+  );
+
+  // Paused for 509 -> both directions suppressed
+  assert.deepEqual(
+    ReaderUI.computeBidirectionalBoundaryTargets({
+      pageNum: 12,
+      windowStartGp: 2,
+      windowEndGp: 2,
+      itemsPerPage: 5,
+      totalImages: 30,
+      totalGalleryPages: 6,
+      threshold: 4,
+      pausedFor509: true,
+    }),
+    { prevGp: null, nextGp: null }
+  );
+});
